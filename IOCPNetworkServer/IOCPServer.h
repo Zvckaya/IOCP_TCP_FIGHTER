@@ -53,7 +53,7 @@ public:
     virtual void OnClientJoin(SessionID sessionID)                        = 0;
     virtual void OnClientLeave(SessionID sessionID)                       = 0;
     virtual void OnRecv(SessionID sessionID, CPacket* packet)             = 0;
-    virtual void OnError(int errorCode, const wchar_t* message)           = 0;
+    //virtual void OnError(int errorCode, const wchar_t* message)           = 0;
 
 
 private:
