@@ -1,14 +1,14 @@
 #include "Ringbuffer.h"
 #include <cstring>
 
-RingBuffer::RingBuffer(void) :m_pBuffer(nullptr), m_iBufferSize(0), m_iFront(0), m_iRear(0)
+RingBuffer::RingBuffer(void)
+	: m_pBuffer(std::make_unique<char[]>(10000)), m_iBufferSize(10000), m_iFront(0), m_iRear(0)
 {
-	std::make_unique<char[]>(10000);
 }
 
-RingBuffer::RingBuffer(int iBufferSize) :m_pBuffer(nullptr), m_iBufferSize(0), m_iFront(0), m_iRear(0)
+RingBuffer::RingBuffer(int iBufferSize)
+	: m_pBuffer(std::make_unique<char[]>(iBufferSize)), m_iBufferSize(iBufferSize), m_iFront(0), m_iRear(0)
 {
-	std::make_unique<char[]>(iBufferSize);
 }
 
 RingBuffer::~RingBuffer(void) {
@@ -27,7 +27,6 @@ int RingBuffer::GetUseSize(void) {
 	}
 	else
 	{
-		//뒤집힌 경우 (전체크기 - front) + rear
 		return (m_iBufferSize - m_iFront) + m_iRear;
 	}
 }
@@ -38,26 +37,26 @@ int RingBuffer::GetFreeSize(void) {
 }
 
 int RingBuffer::Enqueue(const char* chpData, int iSize) {
-	int freeSize = GetFreeSize(); //남은 크기를 구함 
+	int freeSize = GetFreeSize(); 
 
-	if (iSize > freeSize) { //남은크기가 더 적으면 
-		iSize = freeSize; //isize는 남은크기만큼 
+	if (iSize > freeSize) { 
+		iSize = freeSize; 
 	}
 	if (iSize <= 0) return 0;
 
-	int linearFreeSize = m_iBufferSize - m_iRear; //rear가 끝까지 얼마나 남았는지 확인 
+	int linearFreeSize = m_iBufferSize - m_iRear; 
 
-	if (iSize <= linearFreeSize) { //널널하면 
-		memcpy(m_pBuffer.get() + m_iRear, chpData, iSize); //memcpy
+	if (iSize <= linearFreeSize) { 
+		memcpy(m_pBuffer.get() + m_iRear, chpData, iSize); 
 	}
-	else { //안 널널하면 
-		memcpy(m_pBuffer.get() + m_iRear, chpData, linearFreeSize); //앞부분 복사
-		memcpy(m_pBuffer.get() , chpData + linearFreeSize, iSize - linearFreeSize); //나머지
+	else { 
+		memcpy(m_pBuffer.get() + m_iRear, chpData, linearFreeSize); 
+		memcpy(m_pBuffer.get() , chpData + linearFreeSize, iSize - linearFreeSize); 
 	}
 
-	m_iRear = (m_iRear + iSize) % m_iBufferSize; //rear 이동 
+	m_iRear = (m_iRear + iSize) % m_iBufferSize;  
 
-	return iSize; //복사한 만큼 이동함 
+	return iSize; 
 }
 
 int RingBuffer::Dequeue(char* chpDest, int iSize) {
@@ -70,7 +69,7 @@ int RingBuffer::Dequeue(char* chpDest, int iSize) {
 
 	if (iSize <= 0)return 0;
 
-	int linearuseSize = m_iBufferSize - m_iFront; //시작부터 끝까지 
+	int linearuseSize = m_iBufferSize - m_iFront;  
 
 	if (iSize <= linearuseSize) {
 		memcpy(chpDest, m_pBuffer.get()+m_iFront, iSize);
@@ -109,7 +108,6 @@ int RingBuffer::Peek(char* chpDest, int iSize)
 		memcpy(chpDest + linearUseSize, m_pBuffer.get() , iSize - linearUseSize);
 	}
 
-	// Front 이동 없음 (단순 확인용)
 	return iSize;
 }
 
