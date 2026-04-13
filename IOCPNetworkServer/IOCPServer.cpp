@@ -101,23 +101,29 @@ void IOCPServer::CreateWorkerThread()
 
 		if (session == nullptr && overlapped == nullptr)
 		{
-			std::cout << "������ ����";
+			std::cout << "get thread delete\n";
 			break;
 
 		}
 		if (ret == false || cbTransferredBytes == 0)
 		{
-			//�ش� ���ǿ� ���� ���� ���� ó��
+
 			continue;
 		}
 
-		if (session->isRecv(overlapped)) //recv
+		if (&session->_recvOverLapped==overlapped) //recv
 		{
-
+			session->_recvBuffer.MoveRear(cbTransferredBytes);
+			session->_sendBuffer.Enqueue(session->_recvBuffer.GetFrontBufferPtr(), cbTransferredBytes);
+			session->_recvBuffer.MoveFront(cbTransferredBytes);
+			session->SendPost();
+			session->RecvPost();
+			OnRecv(session->GetSessionID(),nullptr);
 		}
-		else if (session->isSend(overlapped)) //send
+		else if (&session->_sendOverLapped == overlapped) //send
 		{
-
+			session->_sendBuffer.MoveFront(cbTransferredBytes);
+			session->_isSending = false;
 		}
 
 
@@ -196,6 +202,8 @@ void IOCPServer::CreateAcceptThread()
 			continue;
 		}
 
+		session.RecvPost();
+		
 		OnClientJoin(slotIndex);
 
 	}

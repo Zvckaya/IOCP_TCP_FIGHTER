@@ -41,10 +41,10 @@ public:
     void Stop();
 
     //모니터링용
-    int  GetSessionCount()  const;
-    int  GetAcceptTPS()     const;
-    int  GetRecvTPS()       const;
-    int  GetSendTPS()       const;
+    //int  GetSessionCount()  const;
+    //int  GetAcceptTPS()     const;
+    //int  GetRecvTPS()       const;
+    //int  GetSendTPS()       const;
 
     bool SendPacket(SessionID sessionID, CPacket* packet);
     bool Disconnect(SessionID sessionID);

@@ -18,5 +18,5 @@ void GameServer::OnClientLeave(SessionID sessionID)
 
 void GameServer::OnRecv(SessionID sessionID, CPacket* packet)
 {
-
+	std::cout << sessionID << "\n";
 }
