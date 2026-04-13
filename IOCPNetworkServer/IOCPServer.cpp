@@ -114,8 +114,21 @@ void IOCPServer::CreateWorkerThread()
 		if (&session->_recvOverLapped==overlapped) //recv
 		{
 			session->_recvBuffer.MoveRear(cbTransferredBytes);
-			session->_sendBuffer.Enqueue(session->_recvBuffer.GetFrontBufferPtr(), cbTransferredBytes);
+
+			int directSize = session->_recvBuffer.DirectDequeueSize();
+
+			if (cbTransferredBytes <= directSize)
+			{
+				session->_sendBuffer.Enqueue(session->_recvBuffer.GetFrontBufferPtr(), cbTransferredBytes);
+			}
+			else {
+
+				session->_sendBuffer.Enqueue(session->_recvBuffer.GetFrontBufferPtr(), directSize);
+				session->_sendBuffer.Enqueue(session->_recvBuffer.GetBufferStartPtr(), cbTransferredBytes-directSize);
+			}
 			session->_recvBuffer.MoveFront(cbTransferredBytes);
+
+			//버퍼 복사 작업 
 			session->SendPost();
 			session->RecvPost();
 			OnRecv(session->GetSessionID(),nullptr);
@@ -124,6 +137,9 @@ void IOCPServer::CreateWorkerThread()
 		{
 			session->_sendBuffer.MoveFront(cbTransferredBytes);
 			session->_isSending = false;
+
+			if (session->_sendBuffer.GetUseSize() > 0)
+				session->SendPost();
 		}
 
 
@@ -184,12 +200,15 @@ void IOCPServer::CreateAcceptThread()
 		session.SetSocket(clientSock);
 		session.SetSessionID(slotIndex);
 
+
+		int optVal = 1;
 		if (offNagle)
 		{
-			int optVal = 1;
 			setsockopt(clientSock, IPPROTO_TCP, TCP_NODELAY,
 				reinterpret_cast<const char*>(&optVal), sizeof(optVal));
 		}
+
+		setsockopt(clientSock, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&optVal), sizeof(optVal));
 
 		if (!CreateIoCompletionPort(reinterpret_cast<HANDLE>(clientSock), _hIOCP,
 			reinterpret_cast<ULONG_PTR>(&session), 0))

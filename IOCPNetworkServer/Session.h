@@ -33,7 +33,7 @@ public:
 	RingBuffer _recvBuffer;
 	RingBuffer _sendBuffer;
 
-	bool _isSending = false;
+	std::atomic <bool> _isSending = false;
 
 private:
 	unsigned int _playerId;

@@ -7,16 +7,16 @@ bool GameServer::OnConnectionRequest(std::string_view ip, uint16_t port)
 
 void GameServer::OnClientJoin(SessionID sessionID)
 {
-	std::cout << sessionID << "立加\n";
+	//std::cout << sessionID << "立加\n";
 
 }
 
 void GameServer::OnClientLeave(SessionID sessionID)
 {
-	std::cout << sessionID << "硼厘\n";
+	//std::cout << sessionID << "硼厘\n";
 }
 
 void GameServer::OnRecv(SessionID sessionID, CPacket* packet)
 {
-	std::cout << sessionID << "\n";
+	//std::cout << sessionID << "\n";
 }

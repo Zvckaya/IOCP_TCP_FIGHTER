@@ -18,7 +18,6 @@ public:
 	int Peek(char* chpDest, int iSize);
 	void ClearBuffer(void);
 
-//직접 접근
 
 	int DirectEnqueueSize(void);
 	int DirectDequeueSize(void);
@@ -26,6 +25,7 @@ public:
 	int MoveFront(int iSize);
 	char* GetFrontBufferPtr(void);
 	char* GetRearBufferPtr(void);
+	char* GetBufferStartPtr(void);
 
 
 private:

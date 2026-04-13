@@ -168,5 +168,10 @@ char* RingBuffer::GetFrontBufferPtr(void)
 
 char* RingBuffer::GetRearBufferPtr(void)
 {
-	return m_pBuffer.get()+m_iRear;
+	return m_pBuffer.get() + m_iRear;
+}
+
+char* RingBuffer::GetBufferStartPtr(void)
+{
+	return m_pBuffer.get();
 }
