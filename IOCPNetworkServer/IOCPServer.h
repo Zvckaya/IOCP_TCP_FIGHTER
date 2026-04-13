@@ -2,8 +2,12 @@
 #include <cstdint>
 #include <stack>
 #include <array>
+#include <vector>
+#include <thread>
+#include <iostream>
 #include <string>
 #include <string_view>
+#include <optional>
 
 #include <winsock2.h>
 #include <WS2tcpip.h>
@@ -27,12 +31,16 @@ public:
     IOCPServer(const IOCPServer&)            = delete;
     IOCPServer& operator=(const IOCPServer&) = delete;
 
-    bool Start(std::string_view openIp, uint16_t port,
+    bool Start(std::optional<std::string_view> openIp, uint16_t port,
                int workerThreadCount, int runningThreadCount,
                bool nagleOption, int maxSessionCount);
 
+    void CreateWorkerThread();
+    void CreateAcceptThread();
+
     void Stop();
 
+    //모니터링용
     int  GetSessionCount()  const;
     int  GetAcceptTPS()     const;
     int  GetRecvTPS()       const;
@@ -47,9 +55,20 @@ public:
     virtual void OnRecv(SessionID sessionID, CPacket* packet)             = 0;
     virtual void OnError(int errorCode, const wchar_t* message)           = 0;
 
+
 private:
     HANDLE _hIOCP;
-    SOCKET _listnenSock;
+    SOCKET _listenSock;
+
+    bool offNagle = false;
+
     std::array<Session, MAXSESSIONSIZE> _sessions;
-    std::stack<int> _emptySlot;
+
+    CRITICAL_SECTION _emptyLock;
+    std::stack<int> _emptySlot; 
+
+    std::vector<std::jthread> _workerThreads;
+    std::jthread _acceptThread;
+
+
 };

@@ -12,22 +12,28 @@ class Session
 {
 public:
 	Session() :_playerId(0), _recvBuffer(BUFFERSIZE), _sendBuffer(BUFFERSIZE)
-	{
-	}
+	{ }
 
 	~Session()
 	{
 	}
+	
+	bool isRecv(LPOVERLAPPED overlapped);
+	bool isSend(LPOVERLAPPED overlapped);
 
+	void SetSocket(SOCKET sock) { _sock = sock; }
+	void SetSessionID(int id)   { _playerId = id; }
+	SOCKET GetSocket()    const { return _sock; }
+	int    GetSessionID() const { return _playerId; }
 
 private:
-	unsigned int _playerId; //ÇÃ·¹ÀÌ¾î °íÀ¯ id
-	SOCKET _sock;
+	unsigned int _playerId;
+	SOCKET _sock = INVALID_SOCKET;
 
-	OVERLAPPED _recvOverLapped; //recv ¿À¹ö·¦
-	OVERLAPPED _sendOverLapped; //send ¿À¹ö·¦
+	OVERLAPPED _recvOverLapped; 
+	OVERLAPPED _sendOverLapped; 
 
-	RingBuffer _recvBuffer;	//send,recv ¹öÆÛ 
+	RingBuffer _recvBuffer;	//send,recv ï¿½ï¿½ï¿½ï¿½ 
 	RingBuffer _sendBuffer;
 
 	bool _isSending = false;
