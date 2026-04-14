@@ -366,3 +366,9 @@ FodyWeavers.xsd
 
 /CLAUDE.md
 /TROUBLESHOOTING.md
+
+# Troubleshooting logs
+debug_log/
+
+# Archives
+*.zip
