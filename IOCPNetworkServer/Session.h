@@ -2,11 +2,14 @@
 
 #include "ServerConfig.h"
 #include "RingBuffer.h"
-
+#include <functional>
 #include <winsock2.h>
 #include <WS2tcpip.h>
 #include <Windows.h>
 #pragma comment(lib, "Ws2_32.lib")
+
+
+using SessionID = uint64_t;
 
 class Session
 {
@@ -20,12 +23,18 @@ public:
 	}
 	
 	void SetSocket(SOCKET sock) { _sock = sock; }
-	void SetSessionID(int id)   { _playerId = id; }
+	void SetSessionID(SessionID id)   { _playerId = id; }
 	SOCKET GetSocket()    const { return _sock; }
-	int    GetSessionID() const { return _playerId; }
+	SessionID    GetSessionID() const { return _playerId; }
+
+	void Clear();
+	void ReleaseRef(); //ioCount 감소처리
+	void Disconnect(); //실제 disconnect
 
 	void RecvPost();
 	void SendPost();
+
+	std::function<void()> ReturnIndex;
 
 	OVERLAPPED _recvOverLapped;
 	OVERLAPPED _sendOverLapped;
@@ -34,9 +43,11 @@ public:
 	RingBuffer _sendBuffer;
 
 	std::atomic <bool> _isSending = false;
-
-private:
-	unsigned int _playerId;
+	std::atomic<int> _ioCount = 0;
+	std::atomic<bool> _isDisconnected = false;
 	SOCKET _sock = INVALID_SOCKET;
+private:
+	SessionID _playerId;
 	
 };
+

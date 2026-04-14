@@ -107,6 +107,7 @@ void IOCPServer::CreateWorkerThread()
 		if (ret == false || cbTransferredBytes == 0)
 		{
 
+			session->Disconnect();
 			continue;
 		}
 
@@ -127,18 +128,33 @@ void IOCPServer::CreateWorkerThread()
 			}
 			session->_recvBuffer.MoveFront(cbTransferredBytes);
 
-			//버퍼 복사 작업 
+			session->ReleaseRef();
+
+
+			//踰꾪띁 蹂듭궗 ?묒뾽 
 			session->SendPost();
 			session->RecvPost();
+
+			session->ReleaseRef();
+
+			//io 愿???묒뾽 
 			OnRecv(session->GetSessionID(),nullptr);
+
+			
 		}
 		else if (&session->_sendOverLapped == overlapped) //send
 		{
 			session->_sendBuffer.MoveFront(cbTransferredBytes);
 			session->_isSending = false;
 
+
+			
 			if (session->_sendBuffer.GetUseSize() > 0)
 				session->SendPost();
+
+			session->ReleaseRef();
+
+
 		}
 
 
@@ -183,6 +199,7 @@ void IOCPServer::CreateAcceptThread()
 			if (!_emptySlot.empty())
 			{
 				slotIndex = _emptySlot.top();
+
 				_emptySlot.pop();
 			}
 		}
@@ -195,8 +212,14 @@ void IOCPServer::CreateAcceptThread()
 		}
 
 		Session& session = _sessions[slotIndex];
+		uint64_t generation = _generationCnt.fetch_add(1);
+		uint64_t sessionID = (generation << 16) | slotIndex;
 		session.SetSocket(clientSock);
-		session.SetSessionID(slotIndex);
+		session.SetSessionID(sessionID);
+		session.ReturnIndex = [this,slotIndex]() {
+			std::lock_guard lock(_emptyLock);
+			_emptySlot.push(slotIndex);
+			};
 
 
 		int optVal = 1;
@@ -208,15 +231,22 @@ void IOCPServer::CreateAcceptThread()
 
 		setsockopt(clientSock, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&optVal), sizeof(optVal));
 		
+		session._ioCount++;
+
+
 		if (!CreateIoCompletionPort(reinterpret_cast<HANDLE>(clientSock), _hIOCP,
 			reinterpret_cast<ULONG_PTR>(&session), 0))
 		{
+			
 			std::cerr << "CreateIoCompletionPort associate failed: " << GetLastError() << "\n";
+			session._ioCount--;
 			closesocket(clientSock);
 			std::lock_guard<std::mutex> lock(_emptyLock);
 			_emptySlot.push(slotIndex);
 			continue;
 		}
+		
+		
 
 		session.RecvPost();
 		
@@ -228,5 +258,6 @@ void IOCPServer::CreateAcceptThread()
 void IOCPServer::Stop()
 {
 }
+
 
 

@@ -5,7 +5,7 @@ void Session::RecvPost()
 {
 	_recvOverLapped = {};
 
-	int freeSize   = _recvBuffer.GetFreeSize();
+	int freeSize = _recvBuffer.GetFreeSize();
 	int directSize = _recvBuffer.DirectEnqueueSize();
 
 	WSABUF bufs[2];
@@ -25,12 +25,14 @@ void Session::RecvPost()
 		bufCount = 2;
 	}
 
+	_ioCount.fetch_add(1);
+
 	DWORD flags = 0;
 	DWORD cbTransferred = 0;
 	int rc = WSARecv(_sock, bufs, bufCount, &cbTransferred, &flags, &_recvOverLapped, nullptr);
 	if (rc == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING)
 	{
-		// 실제 에러 → 호출부에서 ioCount 감소 후 세션 정리
+		Disconnect();
 	}
 }
 
@@ -40,7 +42,7 @@ void Session::SendPost()
 	if (!_isSending.compare_exchange_strong(expected, true))
 		return;
 
-	int totalSize  = _sendBuffer.GetUseSize();
+	int totalSize = _sendBuffer.GetUseSize();
 	if (totalSize == 0)
 	{
 		_isSending = false;
@@ -68,12 +70,47 @@ void Session::SendPost()
 		bufCount = 2;
 	}
 
+	_ioCount.fetch_add(1); //?앹〈??ref 移댁슫??
+
 	DWORD flags = 0;
 	DWORD cbTransferred = 0;
 	int rc = WSASend(_sock, bufs, bufCount, &cbTransferred, flags, &_sendOverLapped, nullptr);
 	if (rc == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING)
 	{
-		_isSending = false;
-		// 실제 에러 → 호출부에서 ioCount 감소 후 세션 정리
+		Disconnect();
 	}
 }
+
+
+void Session::Clear()
+{
+
+	_playerId = 0;
+	_recvBuffer.ClearBuffer();
+	_sendBuffer.ClearBuffer();
+	_isSending = false;
+	_isDisconnected = false;
+	ReturnIndex();
+}
+
+void Session::ReleaseRef()
+{
+	if (_ioCount.fetch_sub(1) == 1) // 1?먯꽌 媛먯냼?쒖섟?꾩떆 
+	{
+		Clear();
+	}
+}
+
+void Session::Disconnect()
+{
+	bool expected = false;
+	if (_isDisconnected.compare_exchange_strong(expected, true))
+	{
+		closesocket(_sock);
+		_sock = INVALID_SOCKET;
+		ReleaseRef(); //?앹〈 ioCount 媛먯냼??
+	}
+	ReleaseRef();
+}
+
+

@@ -66,9 +66,12 @@ private:
     bool offNagle = false;
 
     std::array<Session, MAXSESSIONSIZE> _sessions;
+    std::atomic<uint64_t> _generationCnt = 0;
 
     std::mutex _emptyLock;
     std::stack<int> _emptySlot; 
+    
+
 
     std::vector<std::jthread> _workerThreads;
     std::jthread _acceptThread;
