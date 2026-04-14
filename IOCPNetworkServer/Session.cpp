@@ -41,7 +41,11 @@ void Session::SendPost()
 		return;
 
 	int totalSize  = _sendBuffer.GetUseSize();
-	if (totalSize == 0) return;
+	if (totalSize == 0)
+	{
+		_isSending = false;
+		return;
+	}
 
 	int directSize = _sendBuffer.DirectDequeueSize();
 

@@ -8,6 +8,8 @@
 #include <string>
 #include <string_view>
 #include <optional>
+#include <atomic>
+#include <mutex>
 
 #include <winsock2.h>
 #include <WS2tcpip.h>
@@ -35,8 +37,6 @@ public:
                int workerThreadCount, int runningThreadCount,
                bool nagleOption, int maxSessionCount);
 
-    void CreateWorkerThread();
-    void CreateAcceptThread();
 
     void Stop();
 
@@ -57,14 +57,17 @@ public:
 
 
 private:
-    HANDLE _hIOCP;
-    SOCKET _listenSock;
+    void CreateWorkerThread();
+    void CreateAcceptThread();
+
+    HANDLE _hIOCP = nullptr;
+    SOCKET _listenSock = INVALID_SOCKET;
 
     bool offNagle = false;
 
     std::array<Session, MAXSESSIONSIZE> _sessions;
 
-    CRITICAL_SECTION _emptyLock;
+    std::mutex _emptyLock;
     std::stack<int> _emptySlot; 
 
     std::vector<std::jthread> _workerThreads;

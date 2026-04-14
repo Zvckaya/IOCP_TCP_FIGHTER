@@ -46,7 +46,7 @@ bool IOCPServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 
 
 	if (bind(_listenSock,
-		(SOCKADDR*)&service, sizeof(service)) == SOCKET_ERROR) {
+		reinterpret_cast<sockaddr*>(&service), sizeof(service)) == SOCKET_ERROR) {
 		std::cerr << "bind failed with error " << WSAGetLastError();
 		closesocket(_listenSock);
 		WSACleanup();
@@ -60,7 +60,6 @@ bool IOCPServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 		return false;
 	}
 
-	InitializeCriticalSection(&_emptyLock);
 
 	for (int i = 0; i < maxSessionCount; i++)
 	{
@@ -68,7 +67,7 @@ bool IOCPServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 	}
 
 
-	
+	offNagle = nagleOption;
 	
 	_acceptThread = std::jthread([this]()
 		{
@@ -180,13 +179,12 @@ void IOCPServer::CreateAcceptThread()
 
 		int slotIndex = -1;
 		{
-			EnterCriticalSection(&_emptyLock);
+			std::lock_guard<std::mutex> lock(_emptyLock);
 			if (!_emptySlot.empty())
 			{
 				slotIndex = _emptySlot.top();
 				_emptySlot.pop();
 			}
-			LeaveCriticalSection(&_emptyLock);
 		}
 
 		if (slotIndex == -1)
@@ -209,15 +207,14 @@ void IOCPServer::CreateAcceptThread()
 		}
 
 		setsockopt(clientSock, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&optVal), sizeof(optVal));
-
+		
 		if (!CreateIoCompletionPort(reinterpret_cast<HANDLE>(clientSock), _hIOCP,
 			reinterpret_cast<ULONG_PTR>(&session), 0))
 		{
 			std::cerr << "CreateIoCompletionPort associate failed: " << GetLastError() << "\n";
 			closesocket(clientSock);
-			EnterCriticalSection(&_emptyLock);
+			std::lock_guard<std::mutex> lock(_emptyLock);
 			_emptySlot.push(slotIndex);
-			LeaveCriticalSection(&_emptyLock);
 			continue;
 		}
 
