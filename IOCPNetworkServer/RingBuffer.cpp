@@ -54,8 +54,7 @@ int RingBuffer::Enqueue(const char* chpData, int iSize) {
 		memcpy(m_pBuffer.get() , chpData + linearFreeSize, iSize - linearFreeSize); 
 	}
 
-	m_iRear = (m_iRear + iSize) % m_iBufferSize;  
-
+	m_iRear.store((m_iRear + iSize) % m_iBufferSize,std::memory_order_release);
 	return iSize; 
 }
 
@@ -79,7 +78,7 @@ int RingBuffer::Dequeue(char* chpDest, int iSize) {
 		memcpy(chpDest + linearuseSize, m_pBuffer.get(), iSize - linearuseSize);
 	}
 
-	m_iFront = (m_iFront + iSize) % m_iBufferSize;
+	m_iFront.store((m_iFront + iSize) % m_iBufferSize, std::memory_order_release);
 
 	return iSize;
 
@@ -151,13 +150,15 @@ int RingBuffer::DirectDequeueSize(void)
 
 int RingBuffer::MoveRear(int iSize)
 {
-	m_iRear = (m_iRear + iSize) % m_iBufferSize;
+	int newRear = ((m_iRear.load(std::memory_order_relaxed) + iSize) % m_iBufferSize);
+	m_iRear.store(newRear, std::memory_order_release);
 	return iSize;
 }
 
 int RingBuffer::MoveFront(int iSize)
 {
-	m_iFront = (m_iFront + iSize) % m_iBufferSize;
+	int newFront = ((m_iFront.load(std::memory_order_relaxed) + iSize) % m_iBufferSize);
+	m_iFront.store(newFront, std::memory_order_release);
 	return iSize;
 }
 

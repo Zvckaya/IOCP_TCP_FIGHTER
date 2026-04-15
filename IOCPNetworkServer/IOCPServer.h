@@ -10,6 +10,9 @@
 #include <optional>
 #include <atomic>
 #include <mutex>
+#include <unordered_map>
+#include <queue>
+#include <chrono>
 
 #include <winsock2.h>
 #include <WS2tcpip.h>
@@ -19,10 +22,16 @@
 
 #include "Session.h"
 #include "ServerConfig.h"
+#include "Packet.h"
 
 
-class CPacket;
 using SessionID = uint64_t;
+
+struct PacketTask
+{
+    SessionID sessionID;
+    Packet*   packet;
+};
 
 class IOCPServer
 {
@@ -40,25 +49,29 @@ public:
 
     void Stop();
 
-    //모니터링용
+    bool SendPacket(SessionID sessionID, Packet* packet);
+    bool Disconnect(SessionID sessionID);
+
     //int  GetSessionCount()  const;
     //int  GetAcceptTPS()     const;
     //int  GetRecvTPS()       const;
     //int  GetSendTPS()       const;
 
-    bool SendPacket(SessionID sessionID, CPacket* packet);
-    bool Disconnect(SessionID sessionID);
+protected:
+
 
     virtual bool OnConnectionRequest(std::string_view ip, uint16_t port) = 0;
     virtual void OnClientJoin(SessionID sessionID)                        = 0;
     virtual void OnClientLeave(SessionID sessionID)                       = 0;
-    virtual void OnRecv(SessionID sessionID, CPacket* packet)             = 0;
+    virtual void OnRecv(SessionID sessionID, Packet* packet)              = 0;
+    virtual void OnUpdate(int64_t deltaMs) {}
     //virtual void OnError(int errorCode, const wchar_t* message)           = 0;
 
 
 private:
     void CreateWorkerThread();
     void CreateAcceptThread();
+    void CreateContentThread();
 
     HANDLE _hIOCP = nullptr;
     SOCKET _listenSock = INVALID_SOCKET;
@@ -66,15 +79,20 @@ private:
     bool offNagle = false;
 
     std::array<Session, MAXSESSIONSIZE> _sessions;
-    std::atomic<uint64_t> _generationCnt = 0;
+    std::atomic<uint64_t> _generationCnt = 1;
 
     std::mutex _emptyLock;
     std::stack<int> _emptySlot; 
     
 
 
-    std::vector<std::jthread> _workerThreads;
-    std::jthread _acceptThread;
+    std::queue<PacketTask> _packetQueue;
+    std::mutex             _queueMutex;
 
+    std::vector<std::jthread> _workerThreads;
+    std::jthread              _acceptThread;
+    std::jthread              _contentThread;
+
+    std::atomic<int> disconnectError = 0;
 
 };

@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <memory>
 #include "ServerConfig.h"
 
@@ -31,7 +32,7 @@ public:
 private:
 	std::unique_ptr<char[]> m_pBuffer;
 	int m_iBufferSize;
-	int m_iFront;
-	int m_iRear;
+	std::atomic<int> m_iFront;
+	std::atomic<int> m_iRear;
 
 };

@@ -372,3 +372,7 @@ debug_log/
 
 # Archives
 *.zip
+
+#codex
+
+/AGENTS.md
