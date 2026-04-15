@@ -36,6 +36,7 @@ public:
 
 	std::function<void()> ReturnIndex;
 	std::function<void(SessionID)> OnSessionReleased;
+	std::function<void()> OnSessionCleared;
 
 	OVERLAPPED _recvOverLapped;
 	OVERLAPPED _sendOverLapped;

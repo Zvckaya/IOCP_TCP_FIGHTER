@@ -103,9 +103,9 @@ bool IOCPServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 
 	for (int j = 0; j < workerThreadCount; j++)
 	{
-		_workerThreads.emplace_back([this](std::stop_token stopToken)
+		_workerThreads.emplace_back([this]()
 			{
-				CreateWorkerThread(stopToken);
+				CreateWorkerThread();
 			});
 	}
 
@@ -113,9 +113,9 @@ bool IOCPServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 }
 
 
-void IOCPServer::CreateWorkerThread(std::stop_token stopToken)
+void IOCPServer::CreateWorkerThread()
 {
-	while (!stopToken.stop_requested())
+	while (true)
 	{
 		LPOVERLAPPED overlapped;
 		DWORD cbTransferredBytes = 0;
@@ -243,6 +243,9 @@ void IOCPServer::CreateAcceptThread(std::stop_token stopToken)
 		session.OnSessionReleased = [this](SessionID releasedSessionID) {
 			OnClientLeave(releasedSessionID);
 		};
+		session.OnSessionCleared = [this]() {
+			_drainCv.notify_all();
+		};
 
 		int optVal = 1;
 		if (offNagle)
@@ -284,6 +287,12 @@ void IOCPServer::Stop()
 		_listenSock = INVALID_SOCKET;
 	}
 
+	_acceptThread.request_stop();
+	if (_acceptThread.joinable())
+	{
+		_acceptThread = std::jthread();
+	}
+
 	for (Session& session : _sessions)
 	{
 		if (session.GetSocket() != INVALID_SOCKET && !session._isDisconnected.load())
@@ -292,16 +301,7 @@ void IOCPServer::Stop()
 		}
 	}
 
-	_acceptThread.request_stop();
-	if (_acceptThread.joinable())
-	{
-		_acceptThread = std::jthread();
-	}
-
-	for (std::jthread& worker : _workerThreads)
-	{
-		worker.request_stop();
-	}
+	WaitForSessionDrain();
 
 	if (_hIOCP != nullptr)
 	{
@@ -320,6 +320,23 @@ void IOCPServer::Stop()
 	}
 
 	WSACleanup();
+}
+
+void IOCPServer::WaitForSessionDrain()
+{
+	std::unique_lock<std::mutex> lock(_drainMutex);
+	_drainCv.wait(lock, [this]()
+		{
+			for (const Session& session : _sessions)
+			{
+				if (session._ioCount.load() != 0)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		});
 }
 
 

@@ -15,40 +15,37 @@ bool GameServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 		return false;
 	}
 
+	if (!IOCPServer::Start(openIp, port, workerThreadCount, runningThreadCount, nagleOption, maxSessionCount))
+	{
+		return false;
+	}
+
 	_isGameRunning.store(true);
-	_contentThread = std::jthread([this](std::stop_token stopToken)
+	_immediateThread = std::jthread([this](std::stop_token stopToken)
 		{
-			CreateContentThread(stopToken);
+			CreateImmediateThread(stopToken);
 		});
 	_frameThread = std::jthread([this](std::stop_token stopToken)
 		{
 			CreateFrameThread(stopToken);
 		});
 
-	if (!IOCPServer::Start(openIp, port, workerThreadCount, runningThreadCount, nagleOption, maxSessionCount))
-	{
-		Stop();
-		return false;
-	}
-
 	return true;
 }
 
 void GameServer::Stop()
 {
-	IOCPServer::Stop();
-
 	if (!_isGameRunning.exchange(false))
 	{
+		IOCPServer::Stop();
 		return;
 	}
 
-	_packetQueueCv.notify_all();
-
-	_contentThread.request_stop();
-	if (_contentThread.joinable())
+	_immediateThread.request_stop();
+	_immediateTaskCv.notify_all();
+	if (_immediateThread.joinable())
 	{
-		_contentThread = std::jthread();
+		_immediateThread = std::jthread();
 	}
 
 	_frameThread.request_stop();
@@ -58,10 +55,10 @@ void GameServer::Stop()
 	}
 
 	{
-		std::lock_guard<std::mutex> lock(_packetQueueMutex);
-		while (!_packetQueue.empty())
+		std::lock_guard<std::mutex> lock(_immediateTaskMutex);
+		while (!_immediateTaskQueue.empty())
 		{
-			_packetQueue.pop();
+			_immediateTaskQueue.pop();
 		}
 	}
 
@@ -74,6 +71,8 @@ void GameServer::Stop()
 	}
 
 	_players.clear();
+
+	IOCPServer::Stop();
 }
 
 bool GameServer::OnConnectionRequest(std::string_view ip, uint16_t port)
@@ -85,51 +84,60 @@ bool GameServer::OnConnectionRequest(std::string_view ip, uint16_t port)
 
 void GameServer::OnClientJoin(SessionID sessionID)
 {
+	if (!_isGameRunning.load())
+	{
+		return;
+	}
+
 	EnqueueFrameTask({ FrameTaskType::clientJoin, sessionID });
 }
 
 void GameServer::OnClientLeave(SessionID sessionID)
 {
+	if (!_isGameRunning.load())
+	{
+		return;
+	}
+
 	EnqueueFrameTask({ FrameTaskType::clientLeave, sessionID });
 }
 
 void GameServer::OnRecv(SessionID sessionID, Packet* packet)
 {
-	EnqueuePacketTask(sessionID, std::unique_ptr<Packet>(packet));
+	if (!_isGameRunning.load())
+	{
+		delete packet;
+		return;
+	}
+
+	EnqueueImmediateTask(sessionID, std::unique_ptr<Packet>(packet));
 }
 
-void GameServer::CreateContentThread(std::stop_token stopToken)
+void GameServer::CreateImmediateThread(std::stop_token stopToken)
 {
-	std::queue<PacketTask> localQueue;
+	std::queue<ImmediateTask> localQueue;
 
 	while (true)
 	{
 		{
-			std::unique_lock<std::mutex> lock(_packetQueueMutex);
-			_packetQueueCv.wait(lock, [this, &stopToken]()
+			std::unique_lock<std::mutex> lock(_immediateTaskMutex);
+			_immediateTaskCv.wait(lock, [this, &stopToken]()
 				{
-					return stopToken.stop_requested() || !_packetQueue.empty() || !_isGameRunning.load();
+					return stopToken.stop_requested() || !_immediateTaskQueue.empty();
 				});
 
-			if (_packetQueue.empty() && (stopToken.stop_requested() || !_isGameRunning.load()))
+			if (stopToken.stop_requested())
 			{
 				break;
 			}
 
-			std::swap(localQueue, _packetQueue);
+			std::swap(localQueue, _immediateTaskQueue);
 		}
 
 		while (!localQueue.empty())
 		{
-			PacketTask task = std::move(localQueue.front());
+			ProcessImmediateTask(std::move(localQueue.front()));
 			localQueue.pop();
-
-			int64_t data = 0;
-			if (task.packet && task.packet->GetRemainingReadSize() >= static_cast<int>(sizeof(int64_t)))
-			{
-				*task.packet >> data;
-				EnqueueFrameTask({ FrameTaskType::echo, task.sessionID, data });
-			}
 		}
 	}
 }
@@ -162,45 +170,43 @@ void GameServer::CreateFrameThread(std::stop_token stopToken)
 
 		Update(deltaMs);
 
-		{
-			std::lock_guard<std::mutex> lock(_frameTaskMutex);
-			if (!_isGameRunning.load() && _frameTaskQueue.empty())
-			{
-				break;
-			}
-		}
-
 		auto elapsed = std::chrono::duration_cast<Ms>(Clock::now() - frameStart);
 		if (elapsed < frameDuration)
 		{
 			std::this_thread::sleep_for(frameDuration - elapsed);
 		}
 
-		if (stopToken.stop_requested() && !_isGameRunning.load())
+		if (stopToken.stop_requested())
 		{
-			std::lock_guard<std::mutex> lock(_frameTaskMutex);
-			if (_frameTaskQueue.empty())
-			{
-				break;
-			}
+			break;
 		}
 	}
 }
 
-void GameServer::EnqueuePacketTask(SessionID sessionID, std::unique_ptr<Packet> packet)
-{
-	{
-		std::lock_guard<std::mutex> lock(_packetQueueMutex);
-		_packetQueue.push({ sessionID, std::move(packet) });
-	}
-
-	_packetQueueCv.notify_one();
-}
-
 void GameServer::EnqueueFrameTask(FrameTask task)
 {
+	if (!_isGameRunning.load())
+	{
+		return;
+	}
+
 	std::lock_guard<std::mutex> lock(_frameTaskMutex);
 	_frameTaskQueue.push(std::move(task));
+}
+
+void GameServer::EnqueueImmediateTask(SessionID sessionID, std::unique_ptr<Packet> packet)
+{
+	if (!_isGameRunning.load())
+	{
+		return;
+	}
+
+	{
+		std::lock_guard<std::mutex> lock(_immediateTaskMutex);
+		_immediateTaskQueue.push({ sessionID, std::move(packet) });
+	}
+
+	_immediateTaskCv.notify_one();
 }
 
 void GameServer::ProcessFrameTask(const FrameTask& task)
@@ -213,13 +219,24 @@ void GameServer::ProcessFrameTask(const FrameTask& task)
 	case FrameTaskType::clientLeave:
 		_players.erase(task.sessionID);
 		break;
-	case FrameTaskType::echo:
-		{
-			Packet response;
-			response << task.payload;
-			SendPacket(task.sessionID, &response);
-		}
-		break;
+	}
+}
+
+void GameServer::ProcessImmediateTask(ImmediateTask&& task)
+{
+	if (!task.packet)
+	{
+		return;
+	}
+
+	if (task.packet->GetRemainingReadSize() >= static_cast<int>(sizeof(int64_t)))
+	{
+		int64_t data = 0;
+		*task.packet >> data;
+
+		Packet response;
+		response << data;
+		SendPacket(task.sessionID, &response);
 	}
 }
 

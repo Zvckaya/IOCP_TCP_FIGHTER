@@ -33,38 +33,37 @@ private:
     enum class FrameTaskType
     {
         clientJoin,
-        clientLeave,
-        echo
-    };
-
-    struct PacketTask
-    {
-        SessionID               sessionID;
-        std::unique_ptr<Packet> packet;
+        clientLeave
     };
 
     struct FrameTask
     {
         FrameTaskType type;
         SessionID     sessionID;
-        int64_t       payload = 0;
     };
 
-    void CreateContentThread(std::stop_token stopToken);
-    void CreateFrameThread(std::stop_token stopToken);
-    void EnqueuePacketTask(SessionID sessionID, std::unique_ptr<Packet> packet);
-    void EnqueueFrameTask(FrameTask task);
-    void ProcessFrameTask(const FrameTask& task);
-    void Update(int64_t deltaMs);
+    struct ImmediateTask
+    {
+        SessionID               sessionID;
+        std::unique_ptr<Packet> packet;
+    };
 
-    std::mutex              _packetQueueMutex;
-    std::condition_variable _packetQueueCv;
-    std::queue<PacketTask>  _packetQueue;
+    void CreateImmediateThread(std::stop_token stopToken);
+    void CreateFrameThread(std::stop_token stopToken);
+    void EnqueueFrameTask(FrameTask task);
+    void EnqueueImmediateTask(SessionID sessionID, std::unique_ptr<Packet> packet);
+    void ProcessFrameTask(const FrameTask& task);
+    void ProcessImmediateTask(ImmediateTask&& task);
+    void Update(int64_t deltaMs);
 
     std::mutex             _frameTaskMutex;
     std::queue<FrameTask>  _frameTaskQueue;
 
-    std::jthread      _contentThread;
+    std::mutex                 _immediateTaskMutex;
+    std::condition_variable    _immediateTaskCv;
+    std::queue<ImmediateTask>  _immediateTaskQueue;
+
+    std::jthread      _immediateThread;
     std::jthread      _frameThread;
     std::atomic<bool> _isGameRunning = false;
 

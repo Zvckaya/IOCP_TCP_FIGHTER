@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -52,8 +53,9 @@ protected:
     virtual void OnRecv(SessionID sessionID, Packet* packet)              = 0;
 
 private:
-    void CreateWorkerThread(std::stop_token stopToken);
+    void CreateWorkerThread();
     void CreateAcceptThread(std::stop_token stopToken);
+    void WaitForSessionDrain();
 
     HANDLE _hIOCP        = nullptr;
     SOCKET _listenSock = INVALID_SOCKET;
@@ -65,6 +67,8 @@ private:
 
     std::mutex _emptyLock;
     std::stack<int> _emptySlot;
+    std::mutex _drainMutex;
+    std::condition_variable _drainCv;
 
     std::vector<std::jthread> _workerThreads;
     std::jthread              _acceptThread;

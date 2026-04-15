@@ -87,6 +87,7 @@ void Session::Clear()
 {
 	auto returnIndex = std::move(ReturnIndex);
 	auto onSessionReleased = std::move(OnSessionReleased);
+	auto onSessionCleared = std::move(OnSessionCleared);
 	SessionID releasedSessionID = _playerId;
 
 	_playerId = 0;
@@ -98,6 +99,11 @@ void Session::Clear()
 	if (onSessionReleased && releasedSessionID != 0)
 	{
 		onSessionReleased(releasedSessionID);
+	}
+
+	if (onSessionCleared)
+	{
+		onSessionCleared();
 	}
 
 	if (returnIndex)
