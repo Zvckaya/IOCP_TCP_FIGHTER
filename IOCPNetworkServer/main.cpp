@@ -1,6 +1,7 @@
 
 #include "ServerConfig.h"
 #include "GameServer.h"
+#include <iostream>
 
 GameServer gameServer;
 
@@ -8,11 +9,13 @@ GameServer gameServer;
 
 int main()
 {
-	gameServer.Start(std::nullopt,PORT,16,8,false,20000);
-
-	while (true)
+	if (!gameServer.Start(std::nullopt, PORT, 16, 8, false, 20000))
 	{
-		if(std::cin.get());
+		return 1;
 	}
+
+	std::cin.get();
+	gameServer.Stop();
+	return 0;
 }
 

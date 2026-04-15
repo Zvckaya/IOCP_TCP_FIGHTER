@@ -35,6 +35,7 @@ public:
 	void SendPost();
 
 	std::function<void()> ReturnIndex;
+	std::function<void(SessionID)> OnSessionReleased;
 
 	OVERLAPPED _recvOverLapped;
 	OVERLAPPED _sendOverLapped;

@@ -1,12 +1,26 @@
 #include "IOCPServer.h"
+#include <cstring>
+#include <iostream>
 
-
+IOCPServer::~IOCPServer()
+{
+	Stop();
+}
 
 bool IOCPServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 	int workerThreadCount, int runningThreadCount,
 	bool nagleOption, int maxSessionCount
 )
 {
+	if (_isRunning.load())
+	{
+		return false;
+	}
+
+	if (maxSessionCount <= 0)
+	{
+		return false;
+	}
 
 	WSADATA wsaData;
 	int iResult = WSAStartup(MAKEWORD(2, 2), &wsaData);
@@ -23,11 +37,11 @@ bool IOCPServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 		return false;
 	}
 
-
-
 	_listenSock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 	if (_listenSock == INVALID_SOCKET) {
 		std::cerr << "socket failed with error" << WSAGetLastError();
+		CloseHandle(_hIOCP);
+		_hIOCP = nullptr;
 		WSACleanup();
 		return false;
 	}
@@ -48,6 +62,9 @@ bool IOCPServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 		reinterpret_cast<sockaddr*>(&service), sizeof(service)) == SOCKET_ERROR) {
 		std::cerr << "bind failed with error " << WSAGetLastError();
 		closesocket(_listenSock);
+		_listenSock = INVALID_SOCKET;
+		CloseHandle(_hIOCP);
+		_hIOCP = nullptr;
 		WSACleanup();
 		return false;
 	}
@@ -55,44 +72,50 @@ bool IOCPServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 	if (listen(_listenSock, SOMAXCONN) == SOCKET_ERROR) {
 		std::cerr << "listen failed with error" << WSAGetLastError();
 		closesocket(_listenSock);
+		_listenSock = INVALID_SOCKET;
+		CloseHandle(_hIOCP);
+		_hIOCP = nullptr;
 		WSACleanup();
 		return false;
 	}
 
-
-	for (int i = 0; i < maxSessionCount; i++)
 	{
-		_emptySlot.push(i);
+		std::lock_guard<std::mutex> lock(_emptyLock);
+		while (!_emptySlot.empty())
+		{
+			_emptySlot.pop();
+		}
+
+		int cappedSessionCount = (maxSessionCount > MAXSESSIONSIZE) ? MAXSESSIONSIZE : maxSessionCount;
+		for (int i = 0; i < cappedSessionCount; i++)
+		{
+			_emptySlot.push(i);
+		}
 	}
 
-
 	offNagle = nagleOption;
+	_isRunning.store(true);
 
-	_acceptThread = std::jthread([this]()
+	_acceptThread = std::jthread([this](std::stop_token stopToken)
 		{
-			CreateAcceptThread();
+			CreateAcceptThread(stopToken);
 		});
 
 	for (int j = 0; j < workerThreadCount; j++)
 	{
-		_workerThreads.emplace_back([this]()
+		_workerThreads.emplace_back([this](std::stop_token stopToken)
 			{
-				CreateWorkerThread();
+				CreateWorkerThread(stopToken);
 			});
 	}
-
-	_contentThread = std::jthread([this]()
-		{
-			CreateContentThread();
-		});
 
 	return true;
 }
 
 
-void IOCPServer::CreateWorkerThread()
+void IOCPServer::CreateWorkerThread(std::stop_token stopToken)
 {
-	while (true)
+	while (!stopToken.stop_requested())
 	{
 		LPOVERLAPPED overlapped;
 		DWORD cbTransferredBytes = 0;
@@ -144,10 +167,7 @@ void IOCPServer::CreateWorkerThread()
 				}
 				session->_recvBuffer.MoveFront(payloadSize);
 
-				{
-					std::lock_guard lock(_queueMutex);
-					_packetQueue.push({ session->GetSessionID(), packet });
-				}
+				OnRecv(session->GetSessionID(), packet);
 			}
 
 			session->RecvPost();
@@ -166,53 +186,13 @@ void IOCPServer::CreateWorkerThread()
 	}
 }
 
-void IOCPServer::CreateContentThread()
+void IOCPServer::CreateAcceptThread(std::stop_token stopToken)
 {
-	using Ms   = std::chrono::milliseconds;
-	using Clock = std::chrono::steady_clock;
-
-	const int frameMs = 1000 / FRAME_RATE;
-	std::queue<PacketTask> localQueue;
-	auto prevTime = Clock::now();
-
-	while (true)
+	while (!stopToken.stop_requested())
 	{
-		auto frameStart = Clock::now();
-
-		auto diffPrev = frameStart - prevTime;
-		int64_t deltaMs = std::chrono::duration_cast<Ms>(diffPrev).count();
-		prevTime = frameStart;
-
-		{
-			std::lock_guard lock(_queueMutex);
-			std::swap(localQueue, _packetQueue);
-		}
-
-		while (!localQueue.empty())
-		{
-			PacketTask task = localQueue.front();
-			localQueue.pop();
-			OnRecv(task.sessionID, task.packet);
-			delete task.packet;
-		}
-
-		OnUpdate(deltaMs);
-
-		auto diffFrame = Clock::now() - frameStart;
-		int64_t elapsedMs = std::chrono::duration_cast<Ms>(diffFrame).count();
-		if (elapsedMs < frameMs)
-			std::this_thread::sleep_for(Ms(frameMs - static_cast<int>(elapsedMs)));
-	}
-}
-
-void IOCPServer::CreateAcceptThread()
-{
-	sockaddr_in clientAddr;
-	int addrLen = sizeof(clientAddr);
-	char clientIp[16];
-
-	while (true)
-	{
+		sockaddr_in clientAddr = {};
+		int addrLen = sizeof(clientAddr);
+		char clientIp[16] = {};
 		SOCKET clientSock = accept(_listenSock, reinterpret_cast<sockaddr*>(&clientAddr), &addrLen);
 
 		if (clientSock == INVALID_SOCKET)
@@ -260,6 +240,9 @@ void IOCPServer::CreateAcceptThread()
 			std::lock_guard lock(_emptyLock);
 			_emptySlot.push(slotIndex);
 		};
+		session.OnSessionReleased = [this](SessionID releasedSessionID) {
+			OnClientLeave(releasedSessionID);
+		};
 
 		int optVal = 1;
 		if (offNagle)
@@ -290,6 +273,53 @@ void IOCPServer::CreateAcceptThread()
 
 void IOCPServer::Stop()
 {
+	if (!_isRunning.exchange(false))
+	{
+		return;
+	}
+
+	if (_listenSock != INVALID_SOCKET)
+	{
+		closesocket(_listenSock);
+		_listenSock = INVALID_SOCKET;
+	}
+
+	for (Session& session : _sessions)
+	{
+		if (session.GetSocket() != INVALID_SOCKET && !session._isDisconnected.load())
+		{
+			session.Disconnect();
+		}
+	}
+
+	_acceptThread.request_stop();
+	if (_acceptThread.joinable())
+	{
+		_acceptThread = std::jthread();
+	}
+
+	for (std::jthread& worker : _workerThreads)
+	{
+		worker.request_stop();
+	}
+
+	if (_hIOCP != nullptr)
+	{
+		for (size_t index = 0; index < _workerThreads.size(); ++index)
+		{
+			PostQueuedCompletionStatus(_hIOCP, 0, 0, nullptr);
+		}
+	}
+
+	_workerThreads.clear();
+
+	if (_hIOCP != nullptr)
+	{
+		CloseHandle(_hIOCP);
+		_hIOCP = nullptr;
+	}
+
+	WSACleanup();
 }
 
 
@@ -298,11 +328,16 @@ bool IOCPServer::SendPacket(SessionID sessionID, Packet* packet)
 	uint16_t slotIndex  = static_cast<uint16_t>(sessionID & 0xFFFF);
 	uint64_t generation = sessionID >> 16;
 
+	if (slotIndex >= MAXSESSIONSIZE)
+	{
+		return false;
+	}
+
 	Session& session = _sessions[slotIndex];
 
 	if ((session.GetSessionID() >> 16) != generation)
 	{
-		disconnectError.fetch_add(1)
+		disconnectError.fetch_add(1);
 		return false;
 	}
 
@@ -310,5 +345,24 @@ bool IOCPServer::SendPacket(SessionID sessionID, Packet* packet)
 	session._sendBuffer.Enqueue(packet->GetBufferPtr(), packet->GetDataSize());
 	session.SendPost();
 
+	return true;
+}
+
+bool IOCPServer::Disconnect(SessionID sessionID)
+{
+	uint16_t slotIndex = static_cast<uint16_t>(sessionID & 0xFFFF);
+
+	if (slotIndex >= MAXSESSIONSIZE)
+	{
+		return false;
+	}
+
+	Session& session = _sessions[slotIndex];
+	if (session.GetSessionID() != sessionID)
+	{
+		return false;
+	}
+
+	session.Disconnect();
 	return true;
 }

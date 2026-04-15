@@ -1,4 +1,5 @@
 #include "Session.h"
+#include <utility>
 
 
 void Session::RecvPost()
@@ -84,13 +85,25 @@ void Session::SendPost()
 
 void Session::Clear()
 {
+	auto returnIndex = std::move(ReturnIndex);
+	auto onSessionReleased = std::move(OnSessionReleased);
+	SessionID releasedSessionID = _playerId;
 
 	_playerId = 0;
 	_recvBuffer.ClearBuffer();
 	_sendBuffer.ClearBuffer();
 	_isSending = false;
 	_isDisconnected = false;
-	ReturnIndex();
+
+	if (onSessionReleased && releasedSessionID != 0)
+	{
+		onSessionReleased(releasedSessionID);
+	}
+
+	if (returnIndex)
+	{
+		returnIndex();
+	}
 }
 
 void Session::ReleaseRef()
