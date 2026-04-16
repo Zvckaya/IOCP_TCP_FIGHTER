@@ -4,7 +4,7 @@
 
 #include <Windows.h>
 
-void JobQueue::DoAsync(std::function<void()> callback)
+void JobQueue::Post(std::function<void()> callback)
 {
     Push(std::make_shared<Job>(std::move(callback)));
 }

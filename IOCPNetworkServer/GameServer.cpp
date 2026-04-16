@@ -55,6 +55,7 @@ void GameServer::Stop()
 	// GlobalQueue::Pop은 stop_token 대기 중이므로 자동으로 깨어남
 	_immediateThreads.clear();
 
+	_immediateThreads.clear();
 	_frameThread.request_stop();
 	if (_frameThread.joinable())
 		_frameThread = std::jthread();
@@ -119,6 +120,7 @@ void GameServer::OnRecv(SessionID sessionID, Packet* packet)
 	if (!_isGameRunning.load())
 	{
 		delete packet;
+		ReleaseContentRef(sessionID);
 		return;
 	}
 
@@ -129,14 +131,16 @@ void GameServer::OnRecv(SessionID sessionID, Packet* packet)
 		if (it == _sessionJobQueues.end())
 		{
 			delete packet;
+			ReleaseContentRef(sessionID);
 			return;
 		}
 		jobQueue = it->second;
 	}
 
-	jobQueue->DoAsync([this, sessionID, pkt = std::shared_ptr<Packet>(packet)]()
+	jobQueue->Post([this, sessionID, pkt = std::shared_ptr<Packet>(packet)]()
 	{
 		_packetProc.Dispatch(sessionID, pkt.get());
+		ReleaseContentRef(sessionID);
 	});
 }
 

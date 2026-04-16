@@ -51,11 +51,13 @@ protected:
     virtual void OnClientJoin(SessionID sessionID)                        = 0;
     virtual void OnClientLeave(SessionID sessionID)                       = 0;
     virtual void OnRecv(SessionID sessionID, Packet* packet)              = 0;
+    bool ReleaseContentRef(SessionID sessionID);
 
 private:
     void CreateWorkerThread();
     void CreateAcceptThread(std::stop_token stopToken);
     void WaitForSessionDrain();
+    Session* FindSession(SessionID sessionID);
 
     HANDLE _hIOCP        = nullptr;
     SOCKET _listenSock = INVALID_SOCKET;

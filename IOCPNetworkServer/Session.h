@@ -29,6 +29,7 @@ public:
 	SessionID    GetSessionID() const { return _playerId; }
 
 	void Clear();
+	void AddContentRef() { _ioCount.fetch_add(1); }
 	void ReleaseRef(); //ioCount 감소처리
 	void Disconnect(); //실제 disconnect
 

@@ -69,7 +69,7 @@ bool IOCPServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 		return false;
 	}
 
-	if (listen(_listenSock, SOMAXCONN) == SOCKET_ERROR) {
+	if (listen(_listenSock, SOMAXCONN_HINT(65535)) == SOCKET_ERROR) {
 		std::cerr << "listen failed with error" << WSAGetLastError();
 		closesocket(_listenSock);
 		_listenSock = INVALID_SOCKET;
@@ -112,6 +112,35 @@ bool IOCPServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 	return true;
 }
 
+Session* IOCPServer::FindSession(SessionID sessionID)
+{
+	uint16_t slotIndex = static_cast<uint16_t>(sessionID & 0xFFFF);
+	if (slotIndex >= MAXSESSIONSIZE)
+	{
+		return nullptr;
+	}
+
+	Session& session = _sessions[slotIndex];
+	if (session.GetSessionID() != sessionID)
+	{
+		return nullptr;
+	}
+
+	return &session;
+}
+
+bool IOCPServer::ReleaseContentRef(SessionID sessionID)
+{
+	Session* session = FindSession(sessionID);
+	if (session == nullptr)
+	{
+		return false;
+	}
+
+	session->ReleaseRef();
+	return true;
+}
+
 
 void IOCPServer::CreateWorkerThread()
 {
@@ -132,10 +161,6 @@ void IOCPServer::CreateWorkerThread()
 		if (ret == false || cbTransferredBytes == 0)
 		{
 			int err = WSAGetLastError();
-			std::cout << "[GQCS] sessionID=" << session->GetSessionID()
-			          << " ret=" << ret
-			          << " bytes=" << cbTransferredBytes
-			          << " err=" << err << "\n";
 			session->Disconnect();
 			continue;
 		}
@@ -151,6 +176,8 @@ void IOCPServer::CreateWorkerThread()
 
 				uint16_t payloadSize = 0;
 				session->_recvBuffer.Peek(reinterpret_cast<char*>(&payloadSize), sizeof(uint16_t));
+
+				
 
 				if (session->_recvBuffer.GetUseSize() < static_cast<int>(sizeof(uint16_t)) + payloadSize)
 					break;
@@ -172,7 +199,9 @@ void IOCPServer::CreateWorkerThread()
 				}
 				session->_recvBuffer.MoveFront(payloadSize);
 
-				OnRecv(session->GetSessionID(), packet);
+				SessionID sessionID = session->GetSessionID();
+				session->AddContentRef();
+				OnRecv(sessionID, packet);
 			}
 
 			session->RecvPost();
@@ -251,13 +280,17 @@ void IOCPServer::CreateAcceptThread(std::stop_token stopToken)
 
 		int opOn = 1;
 		int optOff = 0;
+		linger lingerOpt{};
+		lingerOpt.l_onoff = 1;
+		lingerOpt.l_linger = 0;
 		if (offNagle)
 		{
 			setsockopt(clientSock, IPPROTO_TCP, TCP_NODELAY,
 				reinterpret_cast<const char*>(&opOn), sizeof(opOn));
 		}
 
-		setsockopt(clientSock, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&opOn), sizeof(opOn));
+		setsockopt(clientSock, SOL_SOCKET, SO_LINGER,
+			reinterpret_cast<const char*>(&lingerOpt), sizeof(lingerOpt));
 		setsockopt(clientSock, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&optOff), sizeof(optOff));
 		setsockopt(clientSock, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&optOff), sizeof(optOff));
 
@@ -274,8 +307,8 @@ void IOCPServer::CreateAcceptThread(std::stop_token stopToken)
 			continue;
 		}
 
-		session.RecvPost();
 		OnClientJoin(sessionID);
+		session.RecvPost();
 	}
 }
 
@@ -347,48 +380,37 @@ void IOCPServer::WaitForSessionDrain()
 
 bool IOCPServer::SendPacket(SessionID sessionID, Packet* packet)
 {
-	uint16_t slotIndex  = static_cast<uint16_t>(sessionID & 0xFFFF);
-	uint64_t generation = sessionID >> 16;
-
-	if (slotIndex >= MAXSESSIONSIZE)
-	{
-		return false;
-	}
-
-	Session& session = _sessions[slotIndex];
-
-	if ((session.GetSessionID() >> 16) != generation)
+	Session* session = FindSession(sessionID);
+	if (session == nullptr)
 	{
 		disconnectError.fetch_add(1);
 		return false;
 	}
 
-	packet->EncodeHeader();
-	if (!session.TryEnqueueSend(packet->GetBufferPtr(), packet->GetDataSize()))
+	if (session->_isDisconnected.load() || session->GetSocket() == INVALID_SOCKET)
 	{
 		return false;
 	}
 
-	session.SendPost();
+	packet->EncodeHeader();
+	if (!session->TryEnqueueSend(packet->GetBufferPtr(), packet->GetDataSize()))
+	{
+		return false;
+	}
+
+	session->SendPost();
 
 	return true;
 }
 
 bool IOCPServer::Disconnect(SessionID sessionID)
 {
-	uint16_t slotIndex = static_cast<uint16_t>(sessionID & 0xFFFF);
-
-	if (slotIndex >= MAXSESSIONSIZE)
+	Session* session = FindSession(sessionID);
+	if (session == nullptr)
 	{
 		return false;
 	}
 
-	Session& session = _sessions[slotIndex];
-	if (session.GetSessionID() != sessionID)
-	{
-		return false;
-	}
-
-	session.Disconnect();
+	session->Disconnect();
 	return true;
 }

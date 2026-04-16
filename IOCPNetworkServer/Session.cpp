@@ -37,7 +37,6 @@ void Session::RecvPost()
 		int err = WSAGetLastError();
 		if (err != WSA_IO_PENDING)
 		{
-			std::cout << "[RecvPost] sessionID=" << _playerId << " 즉시에러=" << err << " freeSize=" << freeSize << "\n";
 			Disconnect();
 		}
 	}
@@ -89,13 +88,7 @@ void Session::SendPost()
 		int err = WSAGetLastError();
 		if (err != WSA_IO_PENDING)
 		{
-			std::cout << "[SendPost] sessionID=" << _playerId
-			          << " sock=" << _sock
-			          << " err=" << err
-			          << " buf=" << static_cast<void*>(bufs[0].buf)
-			          << " len=" << bufs[0].len
-			          << " isDisconnected=" << _isDisconnected.load()
-			          << "\n";
+
 			Disconnect();
 		}
 	}

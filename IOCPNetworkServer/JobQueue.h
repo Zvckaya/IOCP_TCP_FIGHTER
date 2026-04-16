@@ -15,7 +15,7 @@ public:
     explicit JobQueue(GlobalQueue& globalQueue) : _globalQueue(globalQueue) {}
 
     // 콘텐츠 레이어에서 job 등록
-    void DoAsync(std::function<void()> callback);
+    void Post(std::function<void()> callback);
 
     // ImmediateThread에서 호출. endTick 초과 시 GlobalQueue에 재등록(선점)
     void Execute(uint64_t endTick);
