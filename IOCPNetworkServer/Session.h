@@ -3,6 +3,7 @@
 #include "ServerConfig.h"
 #include "RingBuffer.h"
 #include <functional>
+#include <mutex>
 #include <winsock2.h>
 #include <WS2tcpip.h>
 #include <Windows.h>
@@ -15,7 +16,7 @@ class Session
 {
 public:
 
-	Session() :_playerId(0), _recvBuffer(BUFFERSIZE), _sendBuffer(BUFFERSIZE)
+	Session() :_playerId(0)
 	{ }
 
 	~Session()
@@ -33,6 +34,8 @@ public:
 
 	void RecvPost();
 	void SendPost();
+	bool TryEnqueueSend(const char* data, int size);
+	bool CompleteSend(int transferredBytes);
 
 	std::function<void()> ReturnIndex;
 	std::function<void(SessionID)> OnSessionReleased;
@@ -50,6 +53,6 @@ public:
 	SOCKET _sock = INVALID_SOCKET;
 private:
 	SessionID _playerId;
+	std::mutex _sendLock;
 	
 };
-

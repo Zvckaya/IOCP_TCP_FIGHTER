@@ -1,4 +1,5 @@
 #include "Session.h"
+#include <iostream>
 #include <utility>
 
 
@@ -31,14 +32,21 @@ void Session::RecvPost()
 	DWORD flags = 0;
 	DWORD cbTransferred = 0;
 	int rc = WSARecv(_sock, bufs, bufCount, &cbTransferred, &flags, &_recvOverLapped, nullptr);
-	if (rc == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING)
+	if (rc == SOCKET_ERROR)
 	{
-		Disconnect();
+		int err = WSAGetLastError();
+		if (err != WSA_IO_PENDING)
+		{
+			std::cout << "[RecvPost] sessionID=" << _playerId << " 즉시에러=" << err << " freeSize=" << freeSize << "\n";
+			Disconnect();
+		}
 	}
 }
 
 void Session::SendPost()
 {
+	std::lock_guard<std::mutex> lock(_sendLock);
+
 	bool expected = false;
 	if (!_isSending.compare_exchange_strong(expected, true))
 		return;
@@ -71,15 +79,47 @@ void Session::SendPost()
 		bufCount = 2;
 	}
 
-	_ioCount.fetch_add(1); //?앹〈??ref 移댁슫??
+	_ioCount.fetch_add(1);
 
 	DWORD flags = 0;
 	DWORD cbTransferred = 0;
 	int rc = WSASend(_sock, bufs, bufCount, &cbTransferred, flags, &_sendOverLapped, nullptr);
-	if (rc == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING)
+	if (rc == SOCKET_ERROR)
 	{
-		Disconnect();
+		int err = WSAGetLastError();
+		if (err != WSA_IO_PENDING)
+		{
+			std::cout << "[SendPost] sessionID=" << _playerId
+			          << " sock=" << _sock
+			          << " err=" << err
+			          << " buf=" << static_cast<void*>(bufs[0].buf)
+			          << " len=" << bufs[0].len
+			          << " isDisconnected=" << _isDisconnected.load()
+			          << "\n";
+			Disconnect();
+		}
 	}
+}
+
+bool Session::TryEnqueueSend(const char* data, int size)
+{
+	std::lock_guard<std::mutex> lock(_sendLock);
+
+	if (_sendBuffer.GetFreeSize() < size)
+	{
+		return false;
+	}
+
+	return _sendBuffer.Enqueue(data, size) == size;
+}
+
+bool Session::CompleteSend(int transferredBytes)
+{
+	std::lock_guard<std::mutex> lock(_sendLock);
+
+	_sendBuffer.MoveFront(transferredBytes);
+	_isSending = false;
+	return _sendBuffer.GetUseSize() > 0;
 }
 
 

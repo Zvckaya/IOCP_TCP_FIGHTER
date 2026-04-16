@@ -10,6 +10,8 @@ bool GameServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 	int workerThreadCount, int runningThreadCount,
 	bool nagleOption, int maxSessionCount)
 {
+	constexpr int immediateThreadCount = 2;
+
 	if (_isGameRunning.load())
 	{
 		return false;
@@ -21,10 +23,13 @@ bool GameServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 	}
 
 	_isGameRunning.store(true);
-	_immediateThread = std::jthread([this](std::stop_token stopToken)
-		{
-			CreateImmediateThread(stopToken);
-		});
+	for (int i = 0; i < immediateThreadCount; ++i)
+	{
+		_immediateThreads.emplace_back([this](std::stop_token stopToken)
+			{
+				CreateImmediateThread(stopToken);
+			});
+	}
 	_frameThread = std::jthread([this](std::stop_token stopToken)
 		{
 			CreateFrameThread(stopToken);
@@ -41,12 +46,12 @@ void GameServer::Stop()
 		return;
 	}
 
-	_immediateThread.request_stop();
-	_immediateTaskCv.notify_all();
-	if (_immediateThread.joinable())
+	for (std::jthread& thread : _immediateThreads)
 	{
-		_immediateThread = std::jthread();
+		thread.request_stop();
 	}
+	_immediateTaskCv.notify_all();
+	_immediateThreads.clear();
 
 	_frameThread.request_stop();
 	if (_frameThread.joinable())
@@ -115,10 +120,10 @@ void GameServer::OnRecv(SessionID sessionID, Packet* packet)
 
 void GameServer::CreateImmediateThread(std::stop_token stopToken)
 {
-	std::queue<ImmediateTask> localQueue;
-
 	while (true)
 	{
+		ImmediateTask task;
+
 		{
 			std::unique_lock<std::mutex> lock(_immediateTaskMutex);
 			_immediateTaskCv.wait(lock, [this, &stopToken]()
@@ -126,19 +131,21 @@ void GameServer::CreateImmediateThread(std::stop_token stopToken)
 					return stopToken.stop_requested() || !_immediateTaskQueue.empty();
 				});
 
-			if (stopToken.stop_requested())
+			if (_immediateTaskQueue.empty())
 			{
-				break;
+				if (stopToken.stop_requested())
+				{
+					break;
+				}
+
+				continue;
 			}
 
-			std::swap(localQueue, _immediateTaskQueue);
+			task = std::move(_immediateTaskQueue.front());
+			_immediateTaskQueue.pop();
 		}
 
-		while (!localQueue.empty())
-		{
-			ProcessImmediateTask(std::move(localQueue.front()));
-			localQueue.pop();
-		}
+		ProcessImmediateTask(std::move(task));
 	}
 }
 

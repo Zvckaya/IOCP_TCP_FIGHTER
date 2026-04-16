@@ -2,23 +2,12 @@
 #include <cstring>
 
 RingBuffer::RingBuffer(void)
-	: m_pBuffer(std::make_unique<char[]>(10000)), m_iBufferSize(10000), m_iFront(0), m_iRear(0)
+	: m_iFront(0), m_iRear(0)
 {
 }
-
-RingBuffer::RingBuffer(int iBufferSize)
-	: m_pBuffer(std::make_unique<char[]>(iBufferSize)), m_iBufferSize(iBufferSize), m_iFront(0), m_iRear(0)
-{
-}
-
-RingBuffer::~RingBuffer(void) {
-
-}
-
-
 
 int RingBuffer::GetBufferSize(void) {
-	return m_iBufferSize;
+	return BUFFERSIZE;
 }
 
 int RingBuffer::GetUseSize(void) {
@@ -27,13 +16,13 @@ int RingBuffer::GetUseSize(void) {
 	}
 	else
 	{
-		return (m_iBufferSize - m_iFront) + m_iRear;
+		return (BUFFERSIZE - m_iFront) + m_iRear;
 	}
 }
 
 int RingBuffer::GetFreeSize(void) {
 	int useSize = GetUseSize();
-	return (m_iBufferSize - 1) - useSize;
+	return (BUFFERSIZE - 1) - useSize;
 }
 
 int RingBuffer::Enqueue(const char* chpData, int iSize) {
@@ -44,17 +33,17 @@ int RingBuffer::Enqueue(const char* chpData, int iSize) {
 	}
 	if (iSize <= 0) return 0;
 
-	int linearFreeSize = m_iBufferSize - m_iRear; 
+	int linearFreeSize = BUFFERSIZE - m_iRear; 
 
 	if (iSize <= linearFreeSize) { 
-		memcpy(m_pBuffer.get() + m_iRear, chpData, iSize); 
+		memcpy(m_buffer.data() + m_iRear, chpData, iSize); 
 	}
 	else { 
-		memcpy(m_pBuffer.get() + m_iRear, chpData, linearFreeSize); 
-		memcpy(m_pBuffer.get() , chpData + linearFreeSize, iSize - linearFreeSize); 
+		memcpy(m_buffer.data() + m_iRear, chpData, linearFreeSize); 
+		memcpy(m_buffer.data(), chpData + linearFreeSize, iSize - linearFreeSize); 
 	}
 
-	m_iRear.store((m_iRear + iSize) % m_iBufferSize,std::memory_order_release);
+	m_iRear.store((m_iRear + iSize) % BUFFERSIZE,std::memory_order_release);
 	return iSize; 
 }
 
@@ -68,17 +57,17 @@ int RingBuffer::Dequeue(char* chpDest, int iSize) {
 
 	if (iSize <= 0)return 0;
 
-	int linearuseSize = m_iBufferSize - m_iFront;  
+	int linearuseSize = BUFFERSIZE - m_iFront;  
 
 	if (iSize <= linearuseSize) {
-		memcpy(chpDest, m_pBuffer.get()+m_iFront, iSize);
+		memcpy(chpDest, m_buffer.data() + m_iFront, iSize);
 	}
 	else {
-		memcpy(chpDest, m_pBuffer.get() + m_iFront, linearuseSize);
-		memcpy(chpDest + linearuseSize, m_pBuffer.get(), iSize - linearuseSize);
+		memcpy(chpDest, m_buffer.data() + m_iFront, linearuseSize);
+		memcpy(chpDest + linearuseSize, m_buffer.data(), iSize - linearuseSize);
 	}
 
-	m_iFront.store((m_iFront + iSize) % m_iBufferSize, std::memory_order_release);
+	m_iFront.store((m_iFront + iSize) % BUFFERSIZE, std::memory_order_release);
 
 	return iSize;
 
@@ -95,16 +84,16 @@ int RingBuffer::Peek(char* chpDest, int iSize)
 
 	if (iSize <= 0) return 0;
 
-	int linearUseSize = m_iBufferSize - m_iFront;
+	int linearUseSize = BUFFERSIZE - m_iFront;
 
 	if (iSize <= linearUseSize)
 	{
-		memcpy(chpDest, m_pBuffer.get()+m_iFront, iSize);
+		memcpy(chpDest, m_buffer.data() + m_iFront, iSize);
 	}
 	else
 	{
-		memcpy(chpDest, m_pBuffer.get() + m_iFront, linearUseSize);
-		memcpy(chpDest + linearUseSize, m_pBuffer.get() , iSize - linearUseSize);
+		memcpy(chpDest, m_buffer.data() + m_iFront, linearUseSize);
+		memcpy(chpDest + linearUseSize, m_buffer.data(), iSize - linearUseSize);
 	}
 
 	return iSize;
@@ -121,7 +110,7 @@ int RingBuffer::DirectEnqueueSize(void)
 
 	if (m_iRear >= m_iFront)
 	{
-		int size = m_iBufferSize - m_iRear;
+		int size = BUFFERSIZE - m_iRear;
 		if (m_iFront == 0)
 		{
 			return size - 1;
@@ -144,35 +133,35 @@ int RingBuffer::DirectDequeueSize(void)
 
 	else
 	{
-		return m_iBufferSize - m_iFront;
+		return BUFFERSIZE - m_iFront;
 	}
 }
 
 int RingBuffer::MoveRear(int iSize)
 {
-	int newRear = ((m_iRear.load(std::memory_order_relaxed) + iSize) % m_iBufferSize);
+	int newRear = ((m_iRear.load(std::memory_order_relaxed) + iSize) % BUFFERSIZE);
 	m_iRear.store(newRear, std::memory_order_release);
 	return iSize;
 }
 
 int RingBuffer::MoveFront(int iSize)
 {
-	int newFront = ((m_iFront.load(std::memory_order_relaxed) + iSize) % m_iBufferSize);
+	int newFront = ((m_iFront.load(std::memory_order_relaxed) + iSize) % BUFFERSIZE);
 	m_iFront.store(newFront, std::memory_order_release);
 	return iSize;
 }
 
 char* RingBuffer::GetFrontBufferPtr(void)
 {
-	return m_pBuffer.get()+m_iFront;
+	return m_buffer.data() + m_iFront;
 }
 
 char* RingBuffer::GetRearBufferPtr(void)
 {
-	return m_pBuffer.get() + m_iRear;
+	return m_buffer.data() + m_iRear;
 }
 
 char* RingBuffer::GetBufferStartPtr(void)
 {
-	return m_pBuffer.get();
+	return m_buffer.data();
 }

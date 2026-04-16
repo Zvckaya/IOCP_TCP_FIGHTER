@@ -1,15 +1,14 @@
 #pragma once
 #include <algorithm>
 #include <atomic>
-#include <memory>
+#include <array>
 #include "ServerConfig.h"
 
 class RingBuffer
 {
 public:
 	RingBuffer();
-	RingBuffer(int iBufferSize);
-	~RingBuffer();
+	~RingBuffer() = default;
 
 	int GetBufferSize(void);
 	int GetUseSize(void);
@@ -30,8 +29,7 @@ public:
 
 
 private:
-	std::unique_ptr<char[]> m_pBuffer;
-	int m_iBufferSize;
+	std::array<char, BUFFERSIZE> m_buffer{};
 	std::atomic<int> m_iFront;
 	std::atomic<int> m_iRear;
 

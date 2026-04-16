@@ -8,6 +8,7 @@
 #include <queue>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 #include "IOCPServer.h"
 #include "Player.h"
@@ -63,7 +64,7 @@ private:
     std::condition_variable    _immediateTaskCv;
     std::queue<ImmediateTask>  _immediateTaskQueue;
 
-    std::jthread      _immediateThread;
+    std::vector<std::jthread> _immediateThreads;
     std::jthread      _frameThread;
     std::atomic<bool> _isGameRunning = false;
 

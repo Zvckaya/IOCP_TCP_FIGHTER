@@ -131,6 +131,11 @@ void IOCPServer::CreateWorkerThread()
 
 		if (ret == false || cbTransferredBytes == 0)
 		{
+			int err = WSAGetLastError();
+			std::cout << "[GQCS] sessionID=" << session->GetSessionID()
+			          << " ret=" << ret
+			          << " bytes=" << cbTransferredBytes
+			          << " err=" << err << "\n";
 			session->Disconnect();
 			continue;
 		}
@@ -175,10 +180,7 @@ void IOCPServer::CreateWorkerThread()
 		}
 		else if (&session->_sendOverLapped == overlapped) 
 		{
-			session->_sendBuffer.MoveFront(cbTransferredBytes);
-			session->_isSending = false;
-
-			if (session->_sendBuffer.GetUseSize() > 0)
+			if (session->CompleteSend(static_cast<int>(cbTransferredBytes)))
 				session->SendPost();
 
 			session->ReleaseRef();
@@ -247,14 +249,17 @@ void IOCPServer::CreateAcceptThread(std::stop_token stopToken)
 			_drainCv.notify_all();
 		};
 
-		int optVal = 1;
+		int opOn = 1;
+		int optOff = 0;
 		if (offNagle)
 		{
 			setsockopt(clientSock, IPPROTO_TCP, TCP_NODELAY,
-				reinterpret_cast<const char*>(&optVal), sizeof(optVal));
+				reinterpret_cast<const char*>(&opOn), sizeof(opOn));
 		}
 
-		setsockopt(clientSock, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&optVal), sizeof(optVal));
+		setsockopt(clientSock, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&opOn), sizeof(opOn));
+		setsockopt(clientSock, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&optOff), sizeof(optOff));
+		setsockopt(clientSock, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&optOff), sizeof(optOff));
 
 		session._ioCount++;
 
@@ -359,7 +364,11 @@ bool IOCPServer::SendPacket(SessionID sessionID, Packet* packet)
 	}
 
 	packet->EncodeHeader();
-	session._sendBuffer.Enqueue(packet->GetBufferPtr(), packet->GetDataSize());
+	if (!session.TryEnqueueSend(packet->GetBufferPtr(), packet->GetDataSize()))
+	{
+		return false;
+	}
+
 	session.SendPost();
 
 	return true;
