@@ -125,8 +125,11 @@ void Session::Clear()
 
 	_playerId = 0;
 	_recvBuffer.ClearBuffer();
-	_sendBuffer.ClearBuffer();
-	_isSending = false;
+	{
+		std::lock_guard<std::mutex> lock(_sendLock);
+		_sendBuffer.ClearBuffer();
+		_isSending = false;
+	}
 	_isDisconnected = false;
 
 	if (onSessionReleased && releasedSessionID != 0)
