@@ -382,3 +382,5 @@ debug_log/
 #참조 repos
 /ServerCore
 /IOCP_ChatServer
+/ServerStressTest.exe
+/stresstest설명서.txt
