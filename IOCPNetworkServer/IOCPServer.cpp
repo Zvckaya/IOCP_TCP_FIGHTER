@@ -178,7 +178,8 @@ void IOCPServer::CreateWorkerThread()
 				if (session->_recvBuffer.GetUseSize() < static_cast<int>(sizeof(uint16_t)) + payloadSize)
 					break;
 
-				Packet* packet = new Packet();
+				Packet* packet = _packetPool.Alloc();
+				packet->Clear();
 				session->_recvBuffer.MoveFront(sizeof(uint16_t)); 
 
 				int directSize = session->_recvBuffer.DirectDequeueSize();

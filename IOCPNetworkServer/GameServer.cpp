@@ -104,7 +104,7 @@ void GameServer::OnRecv(SessionID sessionID, Packet* packet)
 {
 	if (!_isGameRunning.load())
 	{
-		delete packet;
+		_packetPool.Free(packet);
 		ReleaseContentRef(sessionID);
 		return;
 	}
@@ -115,16 +115,17 @@ void GameServer::OnRecv(SessionID sessionID, Packet* packet)
 		auto it = _sessionJobQueues.find(sessionID);
 		if (it == _sessionJobQueues.end())
 		{
-			delete packet;
+			_packetPool.Free(packet);
 			ReleaseContentRef(sessionID);
 			return;
 		}
 		jobQueue = it->second;
 	}
 
-	jobQueue->Post([this, sessionID, pkt = std::shared_ptr<Packet>(packet)]()
+	jobQueue->Post([this, sessionID, packet]()
 	{
-		_packetProc.Dispatch(sessionID, pkt.get());
+		_packetProc.Dispatch(sessionID, packet);
+		_packetPool.Free(packet);
 		ReleaseContentRef(sessionID);
 	});
 }

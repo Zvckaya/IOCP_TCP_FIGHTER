@@ -16,6 +16,7 @@
 #include <Windows.h>
 #pragma comment(lib, "Ws2_32.lib")
 
+#include "MemoryPool.h"
 #include "Packet.h"
 #include "ServerConfig.h"
 #include "Session.h"
@@ -46,6 +47,8 @@ protected:
     virtual void OnClientLeave(SessionID sessionID)                       = 0;
     virtual void OnRecv(SessionID sessionID, Packet* packet)              = 0;
     bool ReleaseContentRef(SessionID sessionID);
+
+    MemoryPool<Packet> _packetPool{ PACKET_POOL_SIZE };
 
 private:
     void CreateWorkerThread();
