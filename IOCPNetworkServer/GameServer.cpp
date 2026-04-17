@@ -11,7 +11,7 @@ bool GameServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 	int workerThreadCount, int runningThreadCount,
 	bool nagleOption, int maxSessionCount)
 {
-	constexpr int immediateThreadCount = 6;
+	constexpr int immediateThreadCount = 4;
 
 	if (_isGameRunning.load())
 		return false;
