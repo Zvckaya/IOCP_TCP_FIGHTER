@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "ServerConfig.h"
 #include "RingBuffer.h"
@@ -9,33 +9,31 @@
 #include <Windows.h>
 #pragma comment(lib, "Ws2_32.lib")
 
-
 using SessionID = uint64_t;
 
 class Session
 {
 public:
 
-	Session() :_playerId(0)
-	{ }
+	Session() = default;
 
 	~Session()
 	{
 	}
 	
 	void SetSocket(SOCKET sock) { _sock = sock; }
-	void SetSessionID(SessionID id)   { _playerId = id; }
+	void SetSessionID(SessionID id)   { _playerId.store(id, std::memory_order_release); }
 	SOCKET GetSocket()    const { return _sock; }
-	SessionID    GetSessionID() const { return _playerId; }
+	SessionID    GetSessionID() const { return _playerId.load(std::memory_order_acquire); }
 
 	void Clear();
 	void AddContentRef() { _ioCount.fetch_add(1); }
-	void ReleaseRef(); //ioCount 감소처리
-	void Disconnect(); //실제 disconnect
+	void ReleaseRef();
+	void Disconnect();
 
 	void RecvPost();
 	void SendPost();
-	bool TryEnqueueSend(const char* data, int size);
+	bool TryEnqueueSend(SessionID ownerSessionID, const char* data, int size);
 	bool CompleteSend(int transferredBytes);
 
 	std::function<void()> ReturnIndex;
@@ -53,7 +51,7 @@ public:
 	std::atomic<bool> _isDisconnected = false;
 	SOCKET _sock = INVALID_SOCKET;
 private:
-	SessionID _playerId;
+	std::atomic<SessionID> _playerId = 0;
 	std::mutex _sendLock;
-	
 };
+

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <cstdint>
 #include <cstring>
 #include "ServerConfig.h"
@@ -53,8 +53,6 @@ public:
         _readPos += size;
         return size;
     }
-
-    // SendPacket 직전 호출 — 헤더(2byte)에 payload 크기 기록
     void EncodeHeader()
     {
         uint16_t payloadSize = static_cast<uint16_t>(_writePos - sizeof(uint16_t));
@@ -90,3 +88,4 @@ private:
     int  _readPos;
     int  _writePos;
 };
+

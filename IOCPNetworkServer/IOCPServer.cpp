@@ -1,5 +1,4 @@
-#include "IOCPServer.h"
-#include <cstring>
+﻿#include "IOCPServer.h"
 #include <iostream>
 
 IOCPServer::~IOCPServer()
@@ -29,7 +28,6 @@ bool IOCPServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 		return false;
 	}
 
-
 	_hIOCP = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, runningThreadCount);
 	if (!_hIOCP)
 	{
@@ -56,7 +54,6 @@ bool IOCPServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 	else {
 		inet_pton(AF_INET, std::string(*openIp).c_str(), &service.sin_addr);
 	}
-
 
 	if (bind(_listenSock,
 		reinterpret_cast<sockaddr*>(&service), sizeof(service)) == SOCKET_ERROR) {
@@ -141,7 +138,6 @@ bool IOCPServer::ReleaseContentRef(SessionID sessionID)
 	return true;
 }
 
-
 void IOCPServer::CreateWorkerThread()
 {
 	while (true)
@@ -165,7 +161,7 @@ void IOCPServer::CreateWorkerThread()
 			continue;
 		}
 
-		if (&session->_recvOverLapped == overlapped) // recv 완료
+		if (&session->_recvOverLapped == overlapped)
 		{
 			session->_recvBuffer.MoveRear(cbTransferredBytes);
 
@@ -377,7 +373,6 @@ void IOCPServer::WaitForSessionDrain()
 		});
 }
 
-
 bool IOCPServer::SendPacket(SessionID sessionID, Packet* packet)
 {
 	Session* session = FindSession(sessionID);
@@ -387,13 +382,8 @@ bool IOCPServer::SendPacket(SessionID sessionID, Packet* packet)
 		return false;
 	}
 
-	if (session->_isDisconnected.load() || session->GetSocket() == INVALID_SOCKET)
-	{
-		return false;
-	}
-
 	packet->EncodeHeader();
-	if (!session->TryEnqueueSend(packet->GetBufferPtr(), packet->GetDataSize()))
+	if (!session->TryEnqueueSend(sessionID, packet->GetBufferPtr(), packet->GetDataSize()))
 	{
 		return false;
 	}
@@ -414,3 +404,4 @@ bool IOCPServer::Disconnect(SessionID sessionID)
 	session->Disconnect();
 	return true;
 }
+

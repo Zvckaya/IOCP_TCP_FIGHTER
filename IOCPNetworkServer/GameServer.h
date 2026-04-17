@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -47,25 +47,16 @@ private:
     void EnqueueFrameTask(FrameTask task);
     void ProcessFrameTask(const FrameTask& task);
     void Update(int64_t deltaMs);
-
-    // ── 프레임 스레드 ──────────────────────────────────────
     std::mutex            _frameTaskMutex;
     std::queue<FrameTask> _frameTaskQueue;
     std::jthread          _frameThread;
-
-    // ── 즉답 스레드 (JobQueue 기반) ────────────────────────
     std::vector<std::jthread> _immediateThreads;
     GlobalQueue               _globalQueue;
-
-    // sessionID → JobQueue (Accept/Worker/Clear 스레드가 접근 → shared_mutex)
     std::shared_mutex                                          _jobQueuesMutex;
     std::unordered_map<SessionID, std::shared_ptr<JobQueue>>  _sessionJobQueues;
-
-    // ── 패킷 처리 ──────────────────────────────────────────
     PacketProc _packetProc;
-
-    // ── 플레이어 (FrameThread 단독 접근) ───────────────────
     std::unordered_map<SessionID, std::unique_ptr<Player>> _players;
 
     std::atomic<bool> _isGameRunning = false;
 };
+

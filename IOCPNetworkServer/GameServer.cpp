@@ -1,4 +1,4 @@
-#include "GameServer.h"
+﻿#include "GameServer.h"
 #include <chrono>
 #include <Windows.h>
 
@@ -11,15 +11,13 @@ bool GameServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 	int workerThreadCount, int runningThreadCount,
 	bool nagleOption, int maxSessionCount)
 {
-	constexpr int immediateThreadCount = 4;
+	constexpr int immediateThreadCount = 6;
 
 	if (_isGameRunning.load())
 		return false;
 
 	if (!IOCPServer::Start(openIp, port, workerThreadCount, runningThreadCount, nagleOption, maxSessionCount))
 		return false;
-
-	// 패킷 핸들러 등록
 	_packetProc.Register(PKT_ECHO, [this](SessionID sessionID, Packet* packet)
 	{
 		SendPacket(sessionID, packet);
@@ -50,10 +48,6 @@ void GameServer::Stop()
 		IOCPServer::Stop();
 		return;
 	}
-
-	// jthread 소멸자가 request_stop() + join() 처리
-	// GlobalQueue::Pop은 stop_token 대기 중이므로 자동으로 깨어남
-	_immediateThreads.clear();
 
 	_immediateThreads.clear();
 	_frameThread.request_stop();
@@ -87,16 +81,11 @@ void GameServer::OnClientJoin(SessionID sessionID)
 {
 	if (!_isGameRunning.load())
 		return;
-
-	// JobQueue는 Accept 스레드에서 즉시 생성
-	// → OnRecv가 RecvPost 직후 도달해도 JobQueue가 준비된 상태
 	auto jobQueue = std::make_shared<JobQueue>(_globalQueue);
 	{
 		std::unique_lock lock(_jobQueuesMutex);
 		_sessionJobQueues[sessionID] = std::move(jobQueue);
 	}
-
-	// Player 생성은 FrameThread에 위임
 	EnqueueFrameTask({ FrameTaskType::clientJoin, sessionID });
 }
 
@@ -104,14 +93,10 @@ void GameServer::OnClientLeave(SessionID sessionID)
 {
 	if (!_isGameRunning.load())
 		return;
-
-	// JobQueue 즉시 제거 → 이후 OnRecv 패킷은 드롭
 	{
 		std::unique_lock lock(_jobQueuesMutex);
 		_sessionJobQueues.erase(sessionID);
 	}
-
-	// Player 제거는 FrameThread에 위임
 	EnqueueFrameTask({ FrameTaskType::clientLeave, sessionID });
 }
 
@@ -151,8 +136,6 @@ void GameServer::CreateImmediateThread(std::stop_token stopToken)
 		auto jobQueue = _globalQueue.Pop(stopToken);
 		if (!jobQueue)
 			break;
-
-		// 타임슬라이스 64ms — 초과 시 JobQueue가 GlobalQueue 끝에 재등록(선점)
 		const uint64_t endTick = ::GetTickCount64() + 64;
 		jobQueue->Execute(endTick);
 	}
@@ -221,3 +204,4 @@ void GameServer::Update(int64_t deltaMs)
 {
 	(void)deltaMs;
 }
+

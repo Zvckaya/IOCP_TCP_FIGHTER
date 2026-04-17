@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <array>
 #include <atomic>
 #include <condition_variable>
@@ -35,16 +35,10 @@ public:
                int workerThreadCount, int runningThreadCount,
                bool nagleOption, int maxSessionCount);
 
-
     void Stop();
 
     bool SendPacket(SessionID sessionID, Packet* packet);
     bool Disconnect(SessionID sessionID);
-
-    //int  GetSessionCount()  const;
-    //int  GetAcceptTPS()     const;
-    //int  GetRecvTPS()       const;
-    //int  GetSendTPS()       const;
 
 protected:
     virtual bool OnConnectionRequest(std::string_view ip, uint16_t port) = 0;
@@ -78,3 +72,4 @@ private:
 
     std::atomic<int> disconnectError = 0;
 };
+
