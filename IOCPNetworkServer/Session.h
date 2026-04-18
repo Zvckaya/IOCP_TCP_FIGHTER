@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "ServerConfig.h"
 #include "RingBuffer.h"
@@ -11,23 +11,37 @@
 
 using SessionID = uint64_t;
 
+struct SessionEventHandler
+{
+	std::function<void()>          onReturnIndex;
+	std::function<void(SessionID)> onSessionReleased;
+	std::function<void()>          onSessionCleared;
+};
+
 class Session
 {
 public:
-
 	Session() = default;
+	~Session() = default;
 
-	~Session()
-	{
-	}
-	
-	void SetSocket(SOCKET sock) { _sock = sock; }
-	void SetSessionID(SessionID id)   { _playerId.store(id, std::memory_order_release); }
-	SOCKET GetSocket()    const { return _sock; }
-	SessionID    GetSessionID() const { return _playerId.load(std::memory_order_acquire); }
+	void      SetSocket(SOCKET sock)     { _sock = sock; }
+	void      SetSessionID(SessionID id) { _playerId.store(id, std::memory_order_release); }
+	SOCKET    GetSocket()    const       { return _sock; }
+	SessionID GetSessionID() const       { return _playerId.load(std::memory_order_acquire); }
 
-	void Clear();
-	void AddContentRef() { _ioCount.fetch_add(1); }
+	void SetEventHandler(SessionEventHandler handler) { _eventHandler = std::move(handler); }
+
+	void AddContentRef()    { _ioCount.fetch_add(1); }
+	void AcquireOwnerRef()  { _ioCount.fetch_add(1); }
+	void ReleaseOwnerRef()  { _ioCount.fetch_sub(1); }
+	bool HasActiveIO() const { return _ioCount.load() != 0; }
+	bool IsConnected() const { return !_isDisconnected.load(); }
+
+	bool IsRecvOverlapped(OVERLAPPED* ol) const { return &_recvOverLapped == ol; }
+	bool IsSendOverlapped(OVERLAPPED* ol) const { return &_sendOverLapped == ol; }
+
+	RingBuffer& GetRecvBuffer() { return _recvBuffer; }
+
 	void ReleaseRef();
 	void Disconnect();
 
@@ -36,22 +50,22 @@ public:
 	bool TryEnqueueSend(SessionID ownerSessionID, const char* data, int size);
 	bool CompleteSend(int transferredBytes);
 
-	std::function<void()> ReturnIndex;
-	std::function<void(SessionID)> OnSessionReleased;
-	std::function<void()> OnSessionCleared;
+private:
+	void Clear();
 
-	OVERLAPPED _recvOverLapped;
-	OVERLAPPED _sendOverLapped;
+	SessionEventHandler _eventHandler;
+
+	OVERLAPPED _recvOverLapped = {};
+	OVERLAPPED _sendOverLapped = {};
 
 	RingBuffer _recvBuffer;
 	RingBuffer _sendBuffer;
 
-	std::atomic <bool> _isSending = false;
-	std::atomic<int> _ioCount = 0;
+	std::atomic<bool> _isSending      = false;
+	std::atomic<int>  _ioCount        = 0;
 	std::atomic<bool> _isDisconnected = false;
-	SOCKET _sock = INVALID_SOCKET;
-private:
+	SOCKET            _sock           = INVALID_SOCKET;
+
 	std::atomic<SessionID> _playerId = 0;
 	std::mutex _sendLock;
 };
-

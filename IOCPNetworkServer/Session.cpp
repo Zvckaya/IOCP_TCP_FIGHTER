@@ -127,9 +127,7 @@ bool Session::CompleteSend(int transferredBytes)
 
 void Session::Clear()
 {
-	auto returnIndex = std::move(ReturnIndex);
-	auto onSessionReleased = std::move(OnSessionReleased);
-	auto onSessionCleared = std::move(OnSessionCleared);
+	auto handler = std::move(_eventHandler);
 	SessionID releasedSessionID = _playerId.load(std::memory_order_acquire);
 
 	_playerId.store(0, std::memory_order_release);
@@ -141,20 +139,14 @@ void Session::Clear()
 	}
 	_isDisconnected = false;
 
-	if (onSessionReleased && releasedSessionID != 0)
-	{
-		onSessionReleased(releasedSessionID);
-	}
+	if (handler.onSessionReleased && releasedSessionID != 0)
+		handler.onSessionReleased(releasedSessionID);
 
-	if (onSessionCleared)
-	{
-		onSessionCleared();
-	}
+	if (handler.onSessionCleared)
+		handler.onSessionCleared();
 
-	if (returnIndex)
-	{
-		returnIndex();
-	}
+	if (handler.onReturnIndex)
+		handler.onReturnIndex();
 }
 
 void Session::ReleaseRef()

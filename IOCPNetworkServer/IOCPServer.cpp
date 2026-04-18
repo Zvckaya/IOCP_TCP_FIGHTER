@@ -161,40 +161,39 @@ void IOCPServer::CreateWorkerThread()
 			continue;
 		}
 
-		if (&session->_recvOverLapped == overlapped)
+		if (session->IsRecvOverlapped(overlapped))
 		{
-			session->_recvBuffer.MoveRear(cbTransferredBytes);
+			RingBuffer& recvBuffer = session->GetRecvBuffer();
+			recvBuffer.MoveRear(cbTransferredBytes);
 
 			while (true)
 			{
-				if (session->_recvBuffer.GetUseSize() < static_cast<int>(sizeof(uint16_t)))
+				if (recvBuffer.GetUseSize() < static_cast<int>(sizeof(uint16_t)))
 					break;
 
 				uint16_t payloadSize = 0;
-				session->_recvBuffer.Peek(reinterpret_cast<char*>(&payloadSize), sizeof(uint16_t));
+				recvBuffer.Peek(reinterpret_cast<char*>(&payloadSize), sizeof(uint16_t));
 
-				
-
-				if (session->_recvBuffer.GetUseSize() < static_cast<int>(sizeof(uint16_t)) + payloadSize)
+				if (recvBuffer.GetUseSize() < static_cast<int>(sizeof(uint16_t)) + payloadSize)
 					break;
 
 				Packet* packet = _packetPool.Alloc();
 				packet->Clear();
-				session->_recvBuffer.MoveFront(sizeof(uint16_t)); 
+				recvBuffer.MoveFront(sizeof(uint16_t));
 
-				int directSize = session->_recvBuffer.DirectDequeueSize();
+				int directSize = recvBuffer.DirectDequeueSize();
 				if (payloadSize <= directSize)
 				{
-					packet->PutData(session->_recvBuffer.GetFrontBufferPtr(), payloadSize);
+					packet->PutData(recvBuffer.GetFrontBufferPtr(), payloadSize);
 				}
 				else
 				{
 					char temp[MAXPAYLOAD];
-					memcpy(temp, session->_recvBuffer.GetFrontBufferPtr(), directSize);
-					memcpy(temp + directSize, session->_recvBuffer.GetBufferStartPtr(), payloadSize - directSize);
+					memcpy(temp, recvBuffer.GetFrontBufferPtr(), directSize);
+					memcpy(temp + directSize, recvBuffer.GetBufferStartPtr(), payloadSize - directSize);
 					packet->PutData(temp, payloadSize);
 				}
-				session->_recvBuffer.MoveFront(payloadSize);
+				recvBuffer.MoveFront(payloadSize);
 
 				SessionID sessionID = session->GetSessionID();
 				session->AddContentRef();
@@ -204,7 +203,7 @@ void IOCPServer::CreateWorkerThread()
 			session->RecvPost();
 			session->ReleaseRef();
 		}
-		else if (&session->_sendOverLapped == overlapped) 
+		else if (session->IsSendOverlapped(overlapped))
 		{
 			if (session->CompleteSend(static_cast<int>(cbTransferredBytes)))
 				session->SendPost();
@@ -264,16 +263,18 @@ void IOCPServer::CreateAcceptThread(std::stop_token stopToken)
 		uint64_t sessionID = (generation << 16) | slotIndex;
 		session.SetSocket(clientSock);
 		session.SetSessionID(sessionID);
-		session.ReturnIndex = [this, slotIndex]() {
-			std::lock_guard lock(_emptyLock);
-			_emptySlot.push(slotIndex);
-		};
-		session.OnSessionReleased = [this](SessionID releasedSessionID) {
-			OnClientLeave(releasedSessionID);
-		};
-		session.OnSessionCleared = [this]() {
-			_drainCv.notify_all();
-		};
+		session.SetEventHandler({
+			.onReturnIndex     = [this, slotIndex]() {
+				std::lock_guard lock(_emptyLock);
+				_emptySlot.push(slotIndex);
+			},
+			.onSessionReleased = [this](SessionID releasedSessionID) {
+				OnClientLeave(releasedSessionID);
+			},
+			.onSessionCleared  = [this]() {
+				_drainCv.notify_all();
+			}
+		});
 
 		int opOn = 1;
 		int optOff = 0;
@@ -291,13 +292,13 @@ void IOCPServer::CreateAcceptThread(std::stop_token stopToken)
 		setsockopt(clientSock, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&optOff), sizeof(optOff));
 		setsockopt(clientSock, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&optOff), sizeof(optOff));
 
-		session._ioCount++;
+		session.AcquireOwnerRef();
 
 		if (!CreateIoCompletionPort(reinterpret_cast<HANDLE>(clientSock), _hIOCP,
 			reinterpret_cast<ULONG_PTR>(&session), 0))
 		{
 			std::cerr << "CreateIoCompletionPort associate failed: " << GetLastError() << "\n";
-			session._ioCount--;
+			session.ReleaseOwnerRef();
 			closesocket(clientSock);
 			std::lock_guard<std::mutex> lock(_emptyLock);
 			_emptySlot.push(slotIndex);
@@ -330,7 +331,7 @@ void IOCPServer::Stop()
 
 	for (Session& session : _sessions)
 	{
-		if (session.GetSocket() != INVALID_SOCKET && !session._isDisconnected.load())
+		if (session.GetSocket() != INVALID_SOCKET && session.IsConnected())
 		{
 			session.Disconnect();
 		}
@@ -364,7 +365,7 @@ void IOCPServer::WaitForSessionDrain()
 		{
 			for (const Session& session : _sessions)
 			{
-				if (session._ioCount.load() != 0)
+				if (session.HasActiveIO())
 				{
 					return false;
 				}

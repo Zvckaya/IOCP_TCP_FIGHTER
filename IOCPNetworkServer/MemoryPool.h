@@ -1,4 +1,5 @@
 #pragma once
+#include "ServerConfig.h"
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -70,16 +71,37 @@ public:
 	template<typename... Args>
 	DATA* Alloc(Args&&... args) //타입에 맞는 변수도 여러개 오는데, 퉁처서 args라고 부르겠다
 	{
-		Node* node = popNode();
-		if (node == nullptr) //풀이 꽉찼을때
-		{
-			node                = new Node; //새 노드 생성
-			node->owner         = this;
-			node->checkCode     = CODE_FREE;
-			node->isConstructed = false;
+		TlsCache& tls = _tls;
 
-			_capacity.fetch_add(1, std::memory_order_relaxed); //사용량 증가
+		if (tls.owner != this)
+		{
+			tls.owner = this;
+			tls.head  = nullptr;
+			tls.count = 0;
 		}
+
+		if (tls.head == nullptr)
+		{
+			for (int i = 0; i < TLS_CACHE_BATCH; ++i)
+			{
+				Node* node = popNode();
+				if (node == nullptr)
+				{
+					node                = new Node;
+					node->owner         = this;
+					node->checkCode     = CODE_FREE;
+					node->isConstructed = false;
+					_capacity.fetch_add(1, std::memory_order_relaxed);
+				}
+				node->next = tls.head;
+				tls.head   = node;
+				++tls.count;
+			}
+		}
+
+		Node* node = tls.head;
+		tls.head   = node->next;
+		--tls.count;
 
 		node->checkCode = CODE_ALLOC;
 		_useCount.fetch_add(1, std::memory_order_relaxed);
@@ -134,8 +156,31 @@ public:
 		node->checkCode = CODE_FREE;
 		_useCount.fetch_sub(1, std::memory_order_relaxed);
 
-		// FreeList에 넣기
-		pushNode(node);
+		TlsCache& tls = _tls;
+
+		if (tls.owner == nullptr)
+			tls.owner = this;
+
+		if (tls.owner != this)
+		{
+			pushNode(node);
+			return true;
+		}
+
+		node->next = tls.head;
+		tls.head   = node;
+		++tls.count;
+
+		if (tls.count >= TLS_CACHE_BATCH * 2)
+		{
+			for (int i = 0; i < TLS_CACHE_BATCH; ++i)
+			{
+				Node* n  = tls.head;
+				tls.head = n->next;
+				--tls.count;
+				pushNode(n);
+			}
+		}
 
 		return true;
 	}
@@ -193,8 +238,30 @@ private:
 		return node;
 	}
 
-	std::atomic<uint64_t> _head      = 0;
-	std::atomic<int>      _capacity  = 0;
-	std::atomic<int>      _useCount  = 0;
-	bool                  _placementNew;
+	struct TlsCache
+	{
+		MemoryPool* owner = nullptr;
+		Node*       head  = nullptr;
+		int         count = 0;
+
+		~TlsCache()
+		{
+			Node* node = head;
+			while (node != nullptr)
+			{
+				Node* next = node->next;
+				owner->pushNode(node);
+				node = next;
+			}
+		}
+	};
+	static thread_local TlsCache _tls;
+
+	alignas(64) std::atomic<uint64_t> _head = 0;
+	std::atomic<int> _capacity  = 0;
+	std::atomic<int> _useCount  = 0;
+	bool             _placementNew;
 };
+
+template<class DATA>
+thread_local typename MemoryPool<DATA>::TlsCache MemoryPool<DATA>::_tls;
