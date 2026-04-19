@@ -31,23 +31,32 @@ void GameServer::OnCS_MoveStart(SessionID sessionID, Packet* packet)
     uint8_t dir; int16_t x, y;
     *packet >> dir >> x >> y;
 
-    EnqueueFrameTask([this, sessionID, dir, x, y]()
+    {
+        std::shared_lock lock(_playersMutex);
+        auto it = _players.find(sessionID);
+        if (it == _players.end()) return;
+        Player& p = *it->second;
+
+        p.posX.store(x, std::memory_order_relaxed);
+        p.posY.store(y, std::memory_order_relaxed);
+        p.dir      = (dir <= 1 || dir == 7) ? LEFT : RIGHT;
+        p.isMoving.store(true, std::memory_order_release);
+        p.moveDir.store(dir, std::memory_order_relaxed);
+
+        auto [sx, sy] = GetSectorCoord(x, y);
+
+        Packet* send = MakePacket_MoveStart(sessionID, dir, x, y);
+        BroadcastAround(sx, sy, send);
+        _packetPool.Free(send);
+    }
+
+    EnqueueFrameTask([this, sessionID]()
     {
         auto it = _players.find(sessionID);
         if (it == _players.end()) return;
-        Player& p  = *it->second;
-        p.posX     = x;
-        p.posY     = y;
-        p.dir      = (dir <= 1 || dir == 7) ? LEFT : RIGHT;
-        p.isMoving = true;
-        p.moveDir  = dir;
-
-        auto [newSX, newSY] = GetSectorCoord(x, y);
+        Player& p = *it->second;
+        auto [newSX, newSY] = GetSectorCoord(p.posX.load(), p.posY.load());
         HandleSectorChange(sessionID, p, newSX, newSY);
-
-        Packet* send = MakePacket_MoveStart(sessionID, dir, x, y);
-        BroadcastAround(sessionID, send);
-        _packetPool.Free(send);
     });
 }
 
@@ -56,38 +65,31 @@ void GameServer::OnCS_MoveStop(SessionID sessionID, Packet* packet)
     uint8_t dir; int16_t x, y;
     *packet >> dir >> x >> y;
 
-    EnqueueFrameTask([this, sessionID, dir, x, y]()
+    {
+        std::shared_lock lock(_playersMutex);
+        auto it = _players.find(sessionID);
+        if (it == _players.end()) return;
+        Player& p = *it->second;
+
+        p.isMoving.store(false, std::memory_order_release);
+        p.dir = (dir <= 1 || dir == 7) ? LEFT : RIGHT;
+        p.posX.store(x, std::memory_order_relaxed);
+        p.posY.store(y, std::memory_order_relaxed);
+
+        auto [sx, sy] = GetSectorCoord(x, y);
+
+        Packet* send = MakePacket_MoveStop(sessionID, dir, x, y);
+        BroadcastAround(sx, sy, send);
+        _packetPool.Free(send);
+    }
+
+    EnqueueFrameTask([this, sessionID]()
     {
         auto it = _players.find(sessionID);
         if (it == _players.end()) return;
-        Player& p  = *it->second;
-        p.isMoving = false;
-        p.dir      = (dir <= 1 || dir == 7) ? LEFT : RIGHT;
-
-        int diffX = p.posX - x;
-        int diffY = p.posY - y;
-        if (diffX < 0) diffX = -diffX;
-        if (diffY < 0) diffY = -diffY;
-
-        if (diffX <= dfSYNC_RANGE && diffY <= dfSYNC_RANGE)
-        {
-            p.posX = x;
-            p.posY = y;
-        }
-        else
-        {
-            Packet* sync = MakePacket_Sync(sessionID, static_cast<int16_t>(p.posX), static_cast<int16_t>(p.posY));
-            SendPacket(sessionID, sync);
-            _packetPool.Free(sync);
-        }
-
-        auto [newSX, newSY] = GetSectorCoord(p.posX, p.posY);
+        Player& p = *it->second;
+        auto [newSX, newSY] = GetSectorCoord(p.posX.load(), p.posY.load());
         HandleSectorChange(sessionID, p, newSX, newSY);
-
-        Packet* send = MakePacket_MoveStop(sessionID, dir,
-            static_cast<int16_t>(p.posX), static_cast<int16_t>(p.posY));
-        BroadcastAround(sessionID, send);
-        _packetPool.Free(send);
     });
 }
 

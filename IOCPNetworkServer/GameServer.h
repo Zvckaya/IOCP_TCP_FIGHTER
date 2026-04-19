@@ -61,8 +61,7 @@ private:
     void OnCS_MoveStop(SessionID sessionID, Packet* packet);
     void OnCS_Attack(SessionID sessionID, Packet* packet, int rangeX, int rangeY, int damage, uint8_t scType);
 
-    void BroadcastAround(SessionID center, Packet* packet);
-    void BroadcastAroundExcept(SessionID center, SessionID except, Packet* packet);
+    void BroadcastAround(int sx, int sy, Packet* packet);
 
     std::pair<int,int> GetSectorCoord(int posX, int posY) const;
     void AddToSector(SessionID sessionID, int sx, int sy);
@@ -77,6 +76,8 @@ private:
     std::jthread          _frameThread;
     std::vector<std::jthread> _immediateThreads;
     GlobalQueue               _globalQueue;
+    mutable std::shared_mutex _playersMutex;
+    mutable std::shared_mutex _gridMutex;
     std::shared_mutex                                          _jobQueuesMutex;
     std::unordered_map<SessionID, std::shared_ptr<JobQueue>>  _sessionJobQueues;
     std::unordered_map<SessionID, std::unique_ptr<Player>> _players;

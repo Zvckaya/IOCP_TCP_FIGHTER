@@ -1,5 +1,6 @@
 #include "GameServer.h"
 #include <chrono>
+#include <random>
 
 GameServer::~GameServer()
 {
@@ -85,8 +86,14 @@ void GameServer::OnClientJoin(SessionID sessionID)
 
     EnqueueFrameTask([this, sessionID]()
     {
-        auto player = std::make_unique<Player>(sessionID, 0, 0);
-        auto [sx, sy] = GetSectorCoord(0, 0);
+        thread_local std::mt19937 rng{ std::random_device{}() };
+        std::uniform_int_distribution<int> distX(dfRANGE_MOVE_LEFT, dfRANGE_MOVE_RIGHT);
+        std::uniform_int_distribution<int> distY(dfRANGE_MOVE_TOP,  dfRANGE_MOVE_BOTTOM);
+        int spawnX = distX(rng);
+        int spawnY = distY(rng);
+
+        auto player = std::make_unique<Player>(sessionID, spawnX, spawnY);
+        auto [sx, sy] = GetSectorCoord(spawnX, spawnY);
         player->sectorX = sx;
         player->sectorY = sy;
 
@@ -116,8 +123,14 @@ void GameServer::OnClientJoin(SessionID sessionID)
             }
         }
 
-        _players[sessionID] = std::move(player);
-        AddToSector(sessionID, sx, sy);
+        {
+            std::unique_lock lock(_playersMutex);
+            _players[sessionID] = std::move(player);
+        }
+        {
+            std::unique_lock gridLock(_gridMutex);
+            AddToSector(sessionID, sx, sy);
+        }
     });
 }
 
@@ -138,7 +151,10 @@ void GameServer::OnClientLeave(SessionID sessionID)
 
         int sx = it->second->sectorX;
         int sy = it->second->sectorY;
-        RemoveFromSector(sessionID, sx, sy);
+        {
+            std::unique_lock gridLock(_gridMutex);
+            RemoveFromSector(sessionID, sx, sy);
+        }
 
         Packet* pkt = MakePacket_DeleteCharacter(sessionID);
         for (int dy = -1; dy <= 1; dy++)
@@ -153,7 +169,10 @@ void GameServer::OnClientLeave(SessionID sessionID)
         }
         _packetPool.Free(pkt);
 
-        _players.erase(sessionID);
+        {
+            std::unique_lock lock(_playersMutex);
+            _players.erase(sessionID);
+        }
     });
 }
 

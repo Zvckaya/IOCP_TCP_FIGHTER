@@ -34,6 +34,8 @@ void GameServer::HandleSectorChange(SessionID sessionID, Player& player, int new
     int oldSY = player.sectorY;
     if (oldSX == newSX && oldSY == newSY) return;
 
+    std::unique_lock gridLock(_gridMutex);
+
     for (int dy = -1; dy <= 1; dy++)
     {
         for (int dx = -1; dx <= 1; dx++)
@@ -72,10 +74,11 @@ void GameServer::HandleSectorChange(SessionID sessionID, Player& player, int new
                 Packet* create1 = MakePacket_CreateOtherCharacter(other, otherPlayer);
                 SendPacket(sessionID, create1);
                 _packetPool.Free(create1);
-                if (otherPlayer.isMoving)
+                if (otherPlayer.isMoving.load())
                 {
-                    Packet* move1 = MakePacket_MoveStart(other, otherPlayer.moveDir,
-                        static_cast<int16_t>(otherPlayer.posX), static_cast<int16_t>(otherPlayer.posY));
+                    Packet* move1 = MakePacket_MoveStart(other, otherPlayer.moveDir.load(),
+                        static_cast<int16_t>(otherPlayer.posX.load()),
+                        static_cast<int16_t>(otherPlayer.posY.load()));
                     SendPacket(sessionID, move1);
                     _packetPool.Free(move1);
                 }
@@ -83,10 +86,11 @@ void GameServer::HandleSectorChange(SessionID sessionID, Player& player, int new
                 Packet* create2 = MakePacket_CreateOtherCharacter(sessionID, player);
                 SendPacket(other, create2);
                 _packetPool.Free(create2);
-                if (player.isMoving)
+                if (player.isMoving.load())
                 {
-                    Packet* move2 = MakePacket_MoveStart(sessionID, player.moveDir,
-                        static_cast<int16_t>(player.posX), static_cast<int16_t>(player.posY));
+                    Packet* move2 = MakePacket_MoveStart(sessionID, player.moveDir.load(),
+                        static_cast<int16_t>(player.posX.load()),
+                        static_cast<int16_t>(player.posY.load()));
                     SendPacket(other, move2);
                     _packetPool.Free(move2);
                 }
@@ -106,26 +110,38 @@ void GameServer::Update(int64_t deltaMs)
 
     for (auto& [id, player] : _players)
     {
-        if (!player->isMoving) continue;
-
-        switch (player->moveDir)
+        if (player->isDead)
         {
-        case 0: player->posX -= dfSPEED_PLAYER_X;                                      break;
-        case 1: player->posX -= dfSPEED_PLAYER_X; player->posY -= dfSPEED_PLAYER_Y;    break;
-        case 2:                                    player->posY -= dfSPEED_PLAYER_Y;    break;
-        case 3: player->posX += dfSPEED_PLAYER_X; player->posY -= dfSPEED_PLAYER_Y;    break;
-        case 4: player->posX += dfSPEED_PLAYER_X;                                      break;
-        case 5: player->posX += dfSPEED_PLAYER_X; player->posY += dfSPEED_PLAYER_Y;    break;
-        case 6:                                    player->posY += dfSPEED_PLAYER_Y;    break;
-        case 7: player->posX -= dfSPEED_PLAYER_X; player->posY += dfSPEED_PLAYER_Y;    break;
+            Disconnect(id);
+            continue;
+        }
+        
+        if (!player->isMoving.load(std::memory_order_acquire)) continue;
+
+        switch (player->moveDir.load(std::memory_order_relaxed))
+        {
+        case 0: player->posX.fetch_sub(dfSPEED_PLAYER_X, std::memory_order_relaxed); break;
+        case 1: player->posX.fetch_sub(dfSPEED_PLAYER_X, std::memory_order_relaxed);
+                player->posY.fetch_sub(dfSPEED_PLAYER_Y, std::memory_order_relaxed); break;
+        case 2: player->posY.fetch_sub(dfSPEED_PLAYER_Y, std::memory_order_relaxed); break;
+        case 3: player->posX.fetch_add(dfSPEED_PLAYER_X, std::memory_order_relaxed);
+                player->posY.fetch_sub(dfSPEED_PLAYER_Y, std::memory_order_relaxed); break;
+        case 4: player->posX.fetch_add(dfSPEED_PLAYER_X, std::memory_order_relaxed); break;
+        case 5: player->posX.fetch_add(dfSPEED_PLAYER_X, std::memory_order_relaxed);
+                player->posY.fetch_add(dfSPEED_PLAYER_Y, std::memory_order_relaxed); break;
+        case 6: player->posY.fetch_add(dfSPEED_PLAYER_Y, std::memory_order_relaxed); break;
+        case 7: player->posX.fetch_sub(dfSPEED_PLAYER_X, std::memory_order_relaxed);
+                player->posY.fetch_add(dfSPEED_PLAYER_Y, std::memory_order_relaxed); break;
         }
 
-        if (player->posX < dfRANGE_MOVE_LEFT)   player->posX = dfRANGE_MOVE_LEFT;
-        if (player->posX > dfRANGE_MOVE_RIGHT)  player->posX = dfRANGE_MOVE_RIGHT;
-        if (player->posY < dfRANGE_MOVE_TOP)    player->posY = dfRANGE_MOVE_TOP;
-        if (player->posY > dfRANGE_MOVE_BOTTOM) player->posY = dfRANGE_MOVE_BOTTOM;
+        int px = player->posX.load(std::memory_order_relaxed);
+        int py = player->posY.load(std::memory_order_relaxed);
+        if (px < dfRANGE_MOVE_LEFT)   { px = dfRANGE_MOVE_LEFT;   player->posX.store(px, std::memory_order_relaxed); }
+        if (px > dfRANGE_MOVE_RIGHT)  { px = dfRANGE_MOVE_RIGHT;  player->posX.store(px, std::memory_order_relaxed); }
+        if (py < dfRANGE_MOVE_TOP)    { py = dfRANGE_MOVE_TOP;    player->posY.store(py, std::memory_order_relaxed); }
+        if (py > dfRANGE_MOVE_BOTTOM) { py = dfRANGE_MOVE_BOTTOM; player->posY.store(py, std::memory_order_relaxed); }
 
-        auto [newSX, newSY] = GetSectorCoord(player->posX, player->posY);
+        auto [newSX, newSY] = GetSectorCoord(px, py);
         HandleSectorChange(id, *player, newSX, newSY);
     }
 }
@@ -137,11 +153,14 @@ void GameServer::HandleAttack(SessionID sessionID, uint8_t dir, int16_t x, int16
     if (it == _players.end()) return;
 
     it->second->dir  = (dir <= 1 || dir == 7) ? LEFT : RIGHT;
-    it->second->posX = x;
-    it->second->posY = y;
+    it->second->posX.store(x, std::memory_order_relaxed);
+    it->second->posY.store(y, std::memory_order_relaxed);
+
+    int sx = it->second->sectorX;
+    int sy = it->second->sectorY;
 
     Packet* atkPkt = MakePacket_Attack(scType, sessionID, dir, x, y);
-    BroadcastAround(sessionID, atkPkt);
+    BroadcastAround(sx, sy, atkPkt);
     _packetPool.Free(atkPkt);
 
     bool attackLeft = (dir <= 1 || dir == 7);
@@ -153,14 +172,20 @@ void GameServer::HandleAttack(SessionID sessionID, uint8_t dir, int16_t x, int16
     for (auto& [targetID, target] : _players)
     {
         if (targetID == sessionID) continue;
-        if (target->posX >= left && target->posX <= right &&
-            target->posY >= top  && target->posY <= bot)
+        int tx = target->posX.load(std::memory_order_relaxed);
+        int ty = target->posY.load(std::memory_order_relaxed);
+        if (tx >= left && tx <= right && ty >= top && ty <= bot)
         {
             target->hp = (target->hp - damage < 0) ? 0 : target->hp - damage;
 
             Packet* dmgPkt = MakePacket_Damage(sessionID, targetID, static_cast<uint8_t>(target->hp));
-            BroadcastAround(sessionID, dmgPkt);
+            BroadcastAround(sx, sy, dmgPkt);
             _packetPool.Free(dmgPkt);
+            if (target->hp == 0)
+            {
+                target->isDead = true;
+            }
+            
         }
     }
 }
