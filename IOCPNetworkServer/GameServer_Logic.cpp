@@ -118,7 +118,8 @@ void GameServer::Update(int64_t deltaMs)
             continue;
         }
 
-        if (now - player->lastRecvTime.load(std::memory_order_relaxed) > dfNETWORK_PACKET_RECV_TIMEOUT)
+        uint16_t slotIndex = static_cast<uint16_t>(id & 0xFFFF);
+        if (now - _lastRecvTimes[slotIndex].load(std::memory_order_relaxed) > dfNETWORK_PACKET_RECV_TIMEOUT)
         {
             Disconnect(id);
             continue;

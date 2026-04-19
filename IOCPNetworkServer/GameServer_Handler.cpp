@@ -2,12 +2,8 @@
 
 void GameServer::Dispatch(SessionID sessionID, Packet* packet)
 {
-    {
-        std::shared_lock lock(_playersMutex);
-        auto it = _players.find(sessionID);
-        if (it != _players.end())
-            it->second->lastRecvTime.store(::GetTickCount64(), std::memory_order_relaxed);
-    }
+    uint16_t slotIndex = static_cast<uint16_t>(sessionID & 0xFFFF);
+    _lastRecvTimes[slotIndex].store(::GetTickCount64(), std::memory_order_relaxed);
 
     switch (packet->GetType())
     {

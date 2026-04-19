@@ -16,7 +16,6 @@ public:
 
     PlayerID GetID() const { return _playerID; }
 
-    std::atomic<uint64_t> lastRecvTime{ 0 };
     std::atomic<int>     posX;
     std::atomic<int>     posY;
     Direction            dir;

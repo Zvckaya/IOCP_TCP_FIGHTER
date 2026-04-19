@@ -84,4 +84,5 @@ private:
     Sector _grid[SECTOR_COUNT_Y][SECTOR_COUNT_X];
 
     std::atomic<bool> _isGameRunning = false;
+    std::atomic<uint64_t> _lastRecvTimes[MAXSESSIONSIZE] = {};
 };
