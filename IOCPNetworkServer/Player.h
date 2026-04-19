@@ -12,10 +12,10 @@ enum Direction
 class Player
 {
 public:
-	Player(PlayerID playerID):_playerID(playerID),posX(0),posY(0)
-	{
+	Player(PlayerID playerID, int x, int y)
+		: _playerID(playerID), posX(x), posY(y), dir(RIGHT), hp(100) {}
 
-	}
+	PlayerID GetID() const { return _playerID; }
 
 
 	~Player()
