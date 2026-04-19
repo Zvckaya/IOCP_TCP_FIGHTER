@@ -156,6 +156,7 @@
     <ClInclude Include="Packet.h" />
     <ClInclude Include="PacketProc.h" />
     <ClInclude Include="Player.h" />
+    <ClInclude Include="Protocol.h" />
     <ClInclude Include="RingBuffer.h" />
     <ClInclude Include="ServerConfig.h" />
     <ClInclude Include="Session.h" />

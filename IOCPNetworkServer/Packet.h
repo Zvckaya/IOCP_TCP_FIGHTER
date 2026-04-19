@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <cstdint>
 #include <cstring>
 #include "ServerConfig.h"
@@ -6,7 +6,7 @@
 class Packet
 {
 public:
-    Packet() : _readPos(sizeof(uint16_t)), _writePos(sizeof(uint16_t))
+    Packet() : _readPos(PACKET_HEADER_SIZE), _writePos(PACKET_HEADER_SIZE)
     {
         memset(_buffer, 0, sizeof(_buffer));
     }
@@ -14,28 +14,21 @@ public:
 
     void Clear()
     {
-        _readPos  = sizeof(uint16_t);
-        _writePos = sizeof(uint16_t);
+        _readPos  = PACKET_HEADER_SIZE;
+        _writePos = PACKET_HEADER_SIZE;
     }
 
-    int   GetBufferSize()        const { return MAXPAYLOAD; }
+    void     SetType(uint8_t type)  { _buffer[2] = static_cast<char>(type); }
+    uint8_t  GetType()        const { return static_cast<uint8_t>(_buffer[2]); }
+
     int   GetDataSize()          const { return _writePos; }
     char* GetBufferPtr()               { return _buffer; }
-    int   GetReadPos()           const { return _readPos; }
     int   GetRemainingReadSize() const { return _writePos - _readPos; }
 
-    int MoveWritePos(int size)
+    void EncodeHeader()
     {
-        if (size <= 0 || _writePos + size > MAXPAYLOAD) return _writePos;
-        _writePos += size;
-        return _writePos;
-    }
-
-    int MoveReadPos(int size)
-    {
-        if (size <= 0) return _readPos;
-        _readPos = (_readPos + size > _writePos) ? _writePos : _readPos + size;
-        return _readPos;
+        _buffer[0] = static_cast<char>(dfPACKET_CODE);
+        _buffer[1] = static_cast<char>(_writePos - PACKET_HEADER_SIZE);
     }
 
     int PutData(const char* src, int size)
@@ -53,13 +46,7 @@ public:
         _readPos += size;
         return size;
     }
-    void EncodeHeader()
-    {
-        uint16_t payloadSize = static_cast<uint16_t>(_writePos - sizeof(uint16_t));
-        memcpy(_buffer, &payloadSize, sizeof(uint16_t));
-    }
 
-    Packet& operator<<(bool     value) { PutData(reinterpret_cast<const char*>(&value), sizeof(value)); return *this; }
     Packet& operator<<(int8_t   value) { PutData(reinterpret_cast<const char*>(&value), sizeof(value)); return *this; }
     Packet& operator<<(uint8_t  value) { PutData(reinterpret_cast<const char*>(&value), sizeof(value)); return *this; }
     Packet& operator<<(int16_t  value) { PutData(reinterpret_cast<const char*>(&value), sizeof(value)); return *this; }
@@ -67,11 +54,8 @@ public:
     Packet& operator<<(int32_t  value) { PutData(reinterpret_cast<const char*>(&value), sizeof(value)); return *this; }
     Packet& operator<<(uint32_t value) { PutData(reinterpret_cast<const char*>(&value), sizeof(value)); return *this; }
     Packet& operator<<(int64_t  value) { PutData(reinterpret_cast<const char*>(&value), sizeof(value)); return *this; }
-    Packet& operator<<(uint64_t value) { PutData(reinterpret_cast<const char*>(&value), sizeof(value)); return *this; }
     Packet& operator<<(float    value) { PutData(reinterpret_cast<const char*>(&value), sizeof(value)); return *this; }
-    Packet& operator<<(double   value) { PutData(reinterpret_cast<const char*>(&value), sizeof(value)); return *this; }
 
-    Packet& operator>>(bool&     value) { GetData(reinterpret_cast<char*>(&value), sizeof(value)); return *this; }
     Packet& operator>>(int8_t&   value) { GetData(reinterpret_cast<char*>(&value), sizeof(value)); return *this; }
     Packet& operator>>(uint8_t&  value) { GetData(reinterpret_cast<char*>(&value), sizeof(value)); return *this; }
     Packet& operator>>(int16_t&  value) { GetData(reinterpret_cast<char*>(&value), sizeof(value)); return *this; }
@@ -79,13 +63,10 @@ public:
     Packet& operator>>(int32_t&  value) { GetData(reinterpret_cast<char*>(&value), sizeof(value)); return *this; }
     Packet& operator>>(uint32_t& value) { GetData(reinterpret_cast<char*>(&value), sizeof(value)); return *this; }
     Packet& operator>>(int64_t&  value) { GetData(reinterpret_cast<char*>(&value), sizeof(value)); return *this; }
-    Packet& operator>>(uint64_t& value) { GetData(reinterpret_cast<char*>(&value), sizeof(value)); return *this; }
     Packet& operator>>(float&    value) { GetData(reinterpret_cast<char*>(&value), sizeof(value)); return *this; }
-    Packet& operator>>(double&   value) { GetData(reinterpret_cast<char*>(&value), sizeof(value)); return *this; }
 
 private:
     char _buffer[MAXPAYLOAD];
     int  _readPos;
     int  _writePos;
 };
-

@@ -168,18 +168,28 @@ void IOCPServer::CreateWorkerThread()
 
 			while (true)
 			{
-				if (recvBuffer.GetUseSize() < static_cast<int>(sizeof(uint16_t)))
+				if (recvBuffer.GetUseSize() < PACKET_HEADER_SIZE)
 					break;
 
-				uint16_t payloadSize = 0;
-				recvBuffer.Peek(reinterpret_cast<char*>(&payloadSize), sizeof(uint16_t));
+				uint8_t hdr[PACKET_HEADER_SIZE];
+				recvBuffer.Peek(reinterpret_cast<char*>(hdr), PACKET_HEADER_SIZE);
 
-				if (recvBuffer.GetUseSize() < static_cast<int>(sizeof(uint16_t)) + payloadSize)
+				if (hdr[0] != dfPACKET_CODE)
+				{
+					session->Disconnect();
+					break;
+				}
+
+				uint8_t payloadSize = hdr[1];
+				uint8_t packetType  = hdr[2];
+
+				if (recvBuffer.GetUseSize() < PACKET_HEADER_SIZE + payloadSize)
 					break;
 
 				Packet* packet = _packetPool.Alloc();
 				packet->Clear();
-				recvBuffer.MoveFront(sizeof(uint16_t));
+				packet->SetType(packetType);
+				recvBuffer.MoveFront(PACKET_HEADER_SIZE);
 
 				int directSize = recvBuffer.DirectDequeueSize();
 				if (payloadSize <= directSize)
