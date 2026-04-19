@@ -1,0 +1,166 @@
+#include "GameServer.h"
+#include <algorithm>
+
+static bool InNeighborhood(int sx, int sy, int cx, int cy)
+{
+    return sx >= cx - 1 && sx <= cx + 1 && sy >= cy - 1 && sy <= cy + 1;
+}
+
+std::pair<int,int> GameServer::GetSectorCoord(int posX, int posY) const
+{
+    int sx = posX / SECTOR_SIZE;
+    int sy = posY / SECTOR_SIZE;
+    if (sx < 0) sx = 0;
+    if (sx >= SECTOR_COUNT_X) sx = SECTOR_COUNT_X - 1;
+    if (sy < 0) sy = 0;
+    if (sy >= SECTOR_COUNT_Y) sy = SECTOR_COUNT_Y - 1;
+    return {sx, sy};
+}
+
+void GameServer::AddToSector(SessionID sessionID, int sx, int sy)
+{
+    _grid[sy][sx].players.push_back(sessionID);
+}
+
+void GameServer::RemoveFromSector(SessionID sessionID, int sx, int sy)
+{
+    auto& vec = _grid[sy][sx].players;
+    vec.erase(std::remove(vec.begin(), vec.end(), sessionID), vec.end());
+}
+
+void GameServer::HandleSectorChange(SessionID sessionID, Player& player, int newSX, int newSY)
+{
+    int oldSX = player.sectorX;
+    int oldSY = player.sectorY;
+    if (oldSX == newSX && oldSY == newSY) return;
+
+    for (int dy = -1; dy <= 1; dy++)
+    {
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            int sx = oldSX + dx, sy = oldSY + dy;
+            if (sx < 0 || sx >= SECTOR_COUNT_X || sy < 0 || sy >= SECTOR_COUNT_Y) continue;
+            if (InNeighborhood(sx, sy, newSX, newSY)) continue;
+
+            for (SessionID other : _grid[sy][sx].players)
+            {
+                Packet* del1 = MakePacket_DeleteCharacter(other);
+                SendPacket(sessionID, del1);
+                _packetPool.Free(del1);
+
+                Packet* del2 = MakePacket_DeleteCharacter(sessionID);
+                SendPacket(other, del2);
+                _packetPool.Free(del2);
+            }
+        }
+    }
+
+    for (int dy = -1; dy <= 1; dy++)
+    {
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            int sx = newSX + dx, sy = newSY + dy;
+            if (sx < 0 || sx >= SECTOR_COUNT_X || sy < 0 || sy >= SECTOR_COUNT_Y) continue;
+            if (InNeighborhood(sx, sy, oldSX, oldSY)) continue;
+
+            for (SessionID other : _grid[sy][sx].players)
+            {
+                auto otherIt = _players.find(other);
+                if (otherIt == _players.end()) continue;
+                Player& otherPlayer = *otherIt->second;
+
+                Packet* create1 = MakePacket_CreateOtherCharacter(other, otherPlayer);
+                SendPacket(sessionID, create1);
+                _packetPool.Free(create1);
+                if (otherPlayer.isMoving)
+                {
+                    Packet* move1 = MakePacket_MoveStart(other, otherPlayer.moveDir,
+                        static_cast<int16_t>(otherPlayer.posX), static_cast<int16_t>(otherPlayer.posY));
+                    SendPacket(sessionID, move1);
+                    _packetPool.Free(move1);
+                }
+
+                Packet* create2 = MakePacket_CreateOtherCharacter(sessionID, player);
+                SendPacket(other, create2);
+                _packetPool.Free(create2);
+                if (player.isMoving)
+                {
+                    Packet* move2 = MakePacket_MoveStart(sessionID, player.moveDir,
+                        static_cast<int16_t>(player.posX), static_cast<int16_t>(player.posY));
+                    SendPacket(other, move2);
+                    _packetPool.Free(move2);
+                }
+            }
+        }
+    }
+
+    RemoveFromSector(sessionID, oldSX, oldSY);
+    player.sectorX = newSX;
+    player.sectorY = newSY;
+    AddToSector(sessionID, newSX, newSY);
+}
+
+void GameServer::Update(int64_t deltaMs)
+{
+    (void)deltaMs;
+
+    for (auto& [id, player] : _players)
+    {
+        if (!player->isMoving) continue;
+
+        switch (player->moveDir)
+        {
+        case 0: player->posX -= dfSPEED_PLAYER_X;                                      break;
+        case 1: player->posX -= dfSPEED_PLAYER_X; player->posY -= dfSPEED_PLAYER_Y;    break;
+        case 2:                                    player->posY -= dfSPEED_PLAYER_Y;    break;
+        case 3: player->posX += dfSPEED_PLAYER_X; player->posY -= dfSPEED_PLAYER_Y;    break;
+        case 4: player->posX += dfSPEED_PLAYER_X;                                      break;
+        case 5: player->posX += dfSPEED_PLAYER_X; player->posY += dfSPEED_PLAYER_Y;    break;
+        case 6:                                    player->posY += dfSPEED_PLAYER_Y;    break;
+        case 7: player->posX -= dfSPEED_PLAYER_X; player->posY += dfSPEED_PLAYER_Y;    break;
+        }
+
+        if (player->posX < dfRANGE_MOVE_LEFT)   player->posX = dfRANGE_MOVE_LEFT;
+        if (player->posX > dfRANGE_MOVE_RIGHT)  player->posX = dfRANGE_MOVE_RIGHT;
+        if (player->posY < dfRANGE_MOVE_TOP)    player->posY = dfRANGE_MOVE_TOP;
+        if (player->posY > dfRANGE_MOVE_BOTTOM) player->posY = dfRANGE_MOVE_BOTTOM;
+
+        auto [newSX, newSY] = GetSectorCoord(player->posX, player->posY);
+        HandleSectorChange(id, *player, newSX, newSY);
+    }
+}
+
+void GameServer::HandleAttack(SessionID sessionID, uint8_t dir, int16_t x, int16_t y,
+    int rangeX, int rangeY, int damage, uint8_t scType)
+{
+    auto it = _players.find(sessionID);
+    if (it == _players.end()) return;
+
+    it->second->dir  = (dir <= 1 || dir == 7) ? LEFT : RIGHT;
+    it->second->posX = x;
+    it->second->posY = y;
+
+    Packet* atkPkt = MakePacket_Attack(scType, sessionID, dir, x, y);
+    BroadcastAround(sessionID, atkPkt);
+    _packetPool.Free(atkPkt);
+
+    bool attackLeft = (dir <= 1 || dir == 7);
+    int16_t left  = attackLeft ? static_cast<int16_t>(x - rangeX) : x;
+    int16_t right = attackLeft ? x : static_cast<int16_t>(x + rangeX);
+    int16_t top   = static_cast<int16_t>(y - rangeY);
+    int16_t bot   = static_cast<int16_t>(y + rangeY);
+
+    for (auto& [targetID, target] : _players)
+    {
+        if (targetID == sessionID) continue;
+        if (target->posX >= left && target->posX <= right &&
+            target->posY >= top  && target->posY <= bot)
+        {
+            target->hp = (target->hp - damage < 0) ? 0 : target->hp - damage;
+
+            Packet* dmgPkt = MakePacket_Damage(sessionID, targetID, static_cast<uint8_t>(target->hp));
+            BroadcastAround(sessionID, dmgPkt);
+            _packetPool.Free(dmgPkt);
+        }
+    }
+}

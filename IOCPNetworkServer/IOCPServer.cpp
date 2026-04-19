@@ -387,22 +387,26 @@ void IOCPServer::WaitForSessionDrain()
 
 bool IOCPServer::SendPacket(SessionID sessionID, Packet* packet)
 {
-	Session* session = FindSession(sessionID);
-	if (session == nullptr)
+	uint16_t slotIndex = static_cast<uint16_t>(sessionID & 0xFFFF);
+	if (slotIndex >= MAXSESSIONSIZE)
+		return false;
+
+	Session& session = _sessions[slotIndex];
+	session.AddContentRef();
+
+	if (session.GetSessionID() != sessionID)
 	{
-		disconnectError.fetch_add(1);
+		session.ReleaseRef();
 		return false;
 	}
 
 	packet->EncodeHeader();
-	if (!session->TryEnqueueSend(sessionID, packet->GetBufferPtr(), packet->GetDataSize()))
-	{
-		return false;
-	}
+	bool enqueued = session.TryEnqueueSend(sessionID, packet->GetBufferPtr(), packet->GetDataSize());
+	if (enqueued)
+		session.SendPost();
 
-	session->SendPost();
-
-	return true;
+	session.ReleaseRef();
+	return enqueued;
 }
 
 bool IOCPServer::Disconnect(SessionID sessionID)

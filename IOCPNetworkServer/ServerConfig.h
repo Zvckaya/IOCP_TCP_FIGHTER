@@ -6,7 +6,7 @@ constexpr int BUFFERSIZE = 20000;
 constexpr int MAXSESSIONSIZE = 20000;
 constexpr uint16_t PORT = 20601;
 constexpr int MAXPAYLOAD = 1000;
-constexpr int FRAME_RATE = 60;
+constexpr int FRAME_RATE = 50;
 constexpr int PACKET_POOL_SIZE = 30000;
 constexpr int TLS_CACHE_BATCH = 32;
 constexpr int dfPACKET_CODE       = 0x89;
@@ -31,5 +31,10 @@ constexpr int dfATTACK2_DAMAGE = 2;
 constexpr int dfATTACK3_DAMAGE = 3;
 
 
-constexpr int dfSPEED_PLAYER_X = 6;	// 3   50fps
-constexpr int dfSPEED_PLAYER_Y = 4;	// 2   50fps
+constexpr int dfSPEED_PLAYER_X = 3;	// 3   50fps
+constexpr int dfSPEED_PLAYER_Y = 2;	// 2   50fps
+constexpr int dfSYNC_RANGE     = 300;
+
+constexpr int SECTOR_SIZE    = 200;
+constexpr int SECTOR_COUNT_X = dfRANGE_MOVE_RIGHT  / SECTOR_SIZE;
+constexpr int SECTOR_COUNT_Y = dfRANGE_MOVE_BOTTOM / SECTOR_SIZE;

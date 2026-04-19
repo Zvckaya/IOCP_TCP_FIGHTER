@@ -23,10 +23,14 @@ public:
 
 	}
 
-	int posX;
-	int posY;
+	int       posX;
+	int       posY;
 	Direction dir;
-	int hp;
+	int       hp;
+	bool      isMoving = false;
+	uint8_t   moveDir  = 0;
+	int       sectorX  = 0;
+	int       sectorY  = 0;
 
 private:
 	uint64_t _playerID;

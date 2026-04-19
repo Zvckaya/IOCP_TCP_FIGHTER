@@ -1,15 +1,5 @@
 #include "GameServer.h"
-#include <algorithm>
 #include <chrono>
-#include <random>
-#include <Windows.h>
-
-static std::mt19937 rng{ std::random_device{}() };
-
-static int randRange(int lo, int hi)
-{
-    return std::uniform_int_distribution<int>(lo, hi)(rng);
-}
 
 GameServer::~GameServer()
 {
@@ -27,96 +17,6 @@ bool GameServer::Start(std::optional<std::string_view> openIp, uint16_t port,
 
     if (!IOCPServer::Start(openIp, port, workerThreadCount, runningThreadCount, nagleOption, maxSessionCount))
         return false;
-
-    _packetProc.Register(dfPACKET_CS_ECHO, [this](SessionID sid, Packet* pkt)
-    {
-        uint32_t time;
-        *pkt >> time;
-
-        Packet* send = _packetPool.Alloc();
-        send->Clear();
-        send->SetType(dfPACKET_SC_ECHO);
-        *send << time;
-        SendPacket(sid, send);
-        _packetPool.Free(send);
-    });
-
-    _packetProc.Register(dfPACKET_CS_MOVE_START, [this](SessionID sid, Packet* pkt)
-    {
-        uint8_t dir; int16_t x, y;
-        *pkt >> dir >> x >> y;
-
-        EnqueueFrameTask({ FrameTaskType::action, sid, [this, sid, dir, x, y]()
-        {
-            auto it = _players.find(sid);
-            if (it == _players.end()) return;
-            it->second->dir  = (dir <= 1 || dir == 7) ? LEFT : RIGHT;
-            it->second->posX = x;
-            it->second->posY = y;
-
-            Packet* send = MakePacket_MoveStart(sid, dir, x, y);
-            BroadcastAll(send);
-            _packetPool.Free(send);
-        }});
-    });
-
-    _packetProc.Register(dfPACKET_CS_MOVE_STOP, [this](SessionID sid, Packet* pkt)
-    {
-        uint8_t dir; int16_t x, y;
-        *pkt >> dir >> x >> y;
-
-        EnqueueFrameTask({ FrameTaskType::action, sid, [this, sid, dir, x, y]()
-        {
-            auto it = _players.find(sid);
-            if (it == _players.end()) return;
-            it->second->dir  = (dir <= 1 || dir == 7) ? LEFT : RIGHT;
-            it->second->posX = x;
-            it->second->posY = y;
-
-            Packet* send = MakePacket_MoveStop(sid, dir, x, y);
-            BroadcastAll(send);
-            _packetPool.Free(send);
-        }});
-    });
-
-    _packetProc.Register(dfPACKET_CS_ATTACK1, [this](SessionID sid, Packet* pkt)
-    {
-        uint8_t dir; int16_t x, y;
-        *pkt >> dir >> x >> y;
-
-        EnqueueFrameTask({ FrameTaskType::action, sid, [this, sid, dir, x, y]()
-        {
-            HandleAttack(sid, dir, x, y,
-                dfATTACK1_RANGE_X, dfATTACK1_RANGE_Y, dfATTACK1_DAMAGE,
-                dfPACKET_SC_ATTACK1);
-        }});
-    });
-
-    _packetProc.Register(dfPACKET_CS_ATTACK2, [this](SessionID sid, Packet* pkt)
-    {
-        uint8_t dir; int16_t x, y;
-        *pkt >> dir >> x >> y;
-
-        EnqueueFrameTask({ FrameTaskType::action, sid, [this, sid, dir, x, y]()
-        {
-            HandleAttack(sid, dir, x, y,
-                dfATTACK2_RANGE_X, dfATTACK2_RANGE_Y, dfATTACK2_DAMAGE,
-                dfPACKET_SC_ATTACK2);
-        }});
-    });
-
-    _packetProc.Register(dfPACKET_CS_ATTACK3, [this](SessionID sid, Packet* pkt)
-    {
-        uint8_t dir; int16_t x, y;
-        *pkt >> dir >> x >> y;
-
-        EnqueueFrameTask({ FrameTaskType::action, sid, [this, sid, dir, x, y]()
-        {
-            HandleAttack(sid, dir, x, y,
-                dfATTACK3_RANGE_X, dfATTACK3_RANGE_Y, dfATTACK3_DAMAGE,
-                dfPACKET_SC_ATTACK3);
-        }});
-    });
 
     _isGameRunning.store(true);
 
@@ -176,23 +76,85 @@ void GameServer::OnClientJoin(SessionID sessionID)
 {
     if (!_isGameRunning.load())
         return;
+
     auto jobQueue = std::make_shared<JobQueue>(_globalQueue);
     {
         std::unique_lock lock(_jobQueuesMutex);
         _sessionJobQueues[sessionID] = std::move(jobQueue);
     }
-    EnqueueFrameTask({ FrameTaskType::clientJoin, sessionID, nullptr });
+
+    EnqueueFrameTask([this, sessionID]()
+    {
+        auto player = std::make_unique<Player>(sessionID, 0, 0);
+        auto [sx, sy] = GetSectorCoord(0, 0);
+        player->sectorX = sx;
+        player->sectorY = sy;
+
+        Packet* myPkt = MakePacket_CreateMyCharacter(sessionID, *player);
+        SendPacket(sessionID, myPkt);
+        _packetPool.Free(myPkt);
+
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                int nx = sx + dx, ny = sy + dy;
+                if (nx < 0 || nx >= SECTOR_COUNT_X || ny < 0 || ny >= SECTOR_COUNT_Y) continue;
+                for (SessionID other : _grid[ny][nx].players)
+                {
+                    auto otherIt = _players.find(other);
+                    if (otherIt == _players.end()) continue;
+
+                    Packet* pktToNew = MakePacket_CreateOtherCharacter(other, *otherIt->second);
+                    SendPacket(sessionID, pktToNew);
+                    _packetPool.Free(pktToNew);
+
+                    Packet* pktToOther = MakePacket_CreateOtherCharacter(sessionID, *player);
+                    SendPacket(other, pktToOther);
+                    _packetPool.Free(pktToOther);
+                }
+            }
+        }
+
+        _players[sessionID] = std::move(player);
+        AddToSector(sessionID, sx, sy);
+    });
 }
 
 void GameServer::OnClientLeave(SessionID sessionID)
 {
     if (!_isGameRunning.load())
         return;
+
     {
         std::unique_lock lock(_jobQueuesMutex);
         _sessionJobQueues.erase(sessionID);
     }
-    EnqueueFrameTask({ FrameTaskType::clientLeave, sessionID, nullptr });
+
+    EnqueueFrameTask([this, sessionID]()
+    {
+        auto it = _players.find(sessionID);
+        if (it == _players.end()) return;
+
+        int sx = it->second->sectorX;
+        int sy = it->second->sectorY;
+        RemoveFromSector(sessionID, sx, sy);
+
+        Packet* pkt = MakePacket_DeleteCharacter(sessionID);
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                int nx = sx + dx, ny = sy + dy;
+                if (nx < 0 || nx >= SECTOR_COUNT_X || ny < 0 || ny >= SECTOR_COUNT_Y) continue;
+                for (SessionID other : _grid[ny][nx].players)
+                    SendPacket(other, pkt);
+            }
+        }
+        _packetPool.Free(pkt);
+
+        _players.erase(sessionID);
+    });
 }
 
 void GameServer::OnRecv(SessionID sessionID, Packet* packet)
@@ -219,7 +181,7 @@ void GameServer::OnRecv(SessionID sessionID, Packet* packet)
 
     jobQueue->Post([this, sessionID, packet]()
     {
-        _packetProc.Dispatch(sessionID, packet);
+        Dispatch(sessionID, packet);
         _packetPool.Free(packet);
         ReleaseContentRef(sessionID);
     });
@@ -243,7 +205,7 @@ void GameServer::CreateFrameThread(std::stop_token stopToken)
     using Ms    = std::chrono::milliseconds;
 
     const Ms frameDuration(1000 / FRAME_RATE);
-    std::queue<FrameTask> localQueue;
+    std::queue<std::function<void()>> localQueue;
     auto prevTime = Clock::now();
 
     while (true)
@@ -259,7 +221,7 @@ void GameServer::CreateFrameThread(std::stop_token stopToken)
 
         while (!localQueue.empty())
         {
-            ProcessFrameTask(localQueue.front());
+            localQueue.front()();
             localQueue.pop();
         }
 
@@ -274,183 +236,11 @@ void GameServer::CreateFrameThread(std::stop_token stopToken)
     }
 }
 
-void GameServer::EnqueueFrameTask(FrameTask task)
+void GameServer::EnqueueFrameTask(std::function<void()> task)
 {
     if (!_isGameRunning.load())
         return;
 
     std::lock_guard lock(_frameTaskMutex);
     _frameTaskQueue.push(std::move(task));
-}
-
-void GameServer::ProcessFrameTask(FrameTask& task)
-{
-    switch (task.type)
-    {
-    case FrameTaskType::clientJoin:
-    {
-        int x = randRange(dfRANGE_MOVE_LEFT, dfRANGE_MOVE_RIGHT);
-        int y = randRange(dfRANGE_MOVE_TOP,  dfRANGE_MOVE_BOTTOM);
-        auto player = std::make_unique<Player>(task.sessionID, x, y);
-
-        Packet* myPkt = MakePacket_CreateMyCharacter(task.sessionID, *player);
-        SendPacket(task.sessionID, myPkt);
-        _packetPool.Free(myPkt);
-
-        Packet* otherPkt = MakePacket_CreateOtherCharacter(task.sessionID, *player);
-        BroadcastExcept(task.sessionID, otherPkt);
-        _packetPool.Free(otherPkt);
-
-        for (auto& [id, existing] : _players)
-        {
-            Packet* existPkt = MakePacket_CreateOtherCharacter(id, *existing);
-            SendPacket(task.sessionID, existPkt);
-            _packetPool.Free(existPkt);
-        }
-
-        _players[task.sessionID] = std::move(player);
-        break;
-    }
-    case FrameTaskType::clientLeave:
-    {
-        _players.erase(task.sessionID);
-
-        Packet* pkt = MakePacket_DeleteCharacter(task.sessionID);
-        BroadcastAll(pkt);
-        _packetPool.Free(pkt);
-        break;
-    }
-    case FrameTaskType::action:
-        if (task.action)
-            task.action();
-        break;
-    }
-}
-
-void GameServer::Update(int64_t deltaMs)
-{
-    (void)deltaMs;
-}
-
-Packet* GameServer::MakePacket_CreateMyCharacter(SessionID id, const Player& p)
-{
-    Packet* pkt = _packetPool.Alloc();
-    pkt->Clear();
-    pkt->SetType(dfPACKET_SC_CREATE_MY_CHARACTER);
-    *pkt << static_cast<uint32_t>(id)
-         << static_cast<uint8_t>(p.dir)
-         << static_cast<int16_t>(p.posX)
-         << static_cast<int16_t>(p.posY)
-         << static_cast<uint8_t>(p.hp);
-    return pkt;
-}
-
-Packet* GameServer::MakePacket_CreateOtherCharacter(SessionID id, const Player& p)
-{
-    Packet* pkt = _packetPool.Alloc();
-    pkt->Clear();
-    pkt->SetType(dfPACKET_SC_CREATE_OTHER_CHARACTER);
-    *pkt << static_cast<uint32_t>(id)
-         << static_cast<uint8_t>(p.dir)
-         << static_cast<int16_t>(p.posX)
-         << static_cast<int16_t>(p.posY)
-         << static_cast<uint8_t>(p.hp);
-    return pkt;
-}
-
-Packet* GameServer::MakePacket_DeleteCharacter(SessionID id)
-{
-    Packet* pkt = _packetPool.Alloc();
-    pkt->Clear();
-    pkt->SetType(dfPACKET_SC_DELETE_CHARACTER);
-    *pkt << static_cast<uint32_t>(id);
-    return pkt;
-}
-
-Packet* GameServer::MakePacket_MoveStart(SessionID id, uint8_t dir, int16_t x, int16_t y)
-{
-    Packet* pkt = _packetPool.Alloc();
-    pkt->Clear();
-    pkt->SetType(dfPACKET_SC_MOVE_START);
-    *pkt << static_cast<uint32_t>(id) << dir << x << y;
-    return pkt;
-}
-
-Packet* GameServer::MakePacket_MoveStop(SessionID id, uint8_t dir, int16_t x, int16_t y)
-{
-    Packet* pkt = _packetPool.Alloc();
-    pkt->Clear();
-    pkt->SetType(dfPACKET_SC_MOVE_STOP);
-    *pkt << static_cast<uint32_t>(id) << dir << x << y;
-    return pkt;
-}
-
-Packet* GameServer::MakePacket_Attack(uint8_t pktType, SessionID id, uint8_t dir, int16_t x, int16_t y)
-{
-    Packet* pkt = _packetPool.Alloc();
-    pkt->Clear();
-    pkt->SetType(pktType);
-    *pkt << static_cast<uint32_t>(id) << dir << x << y;
-    return pkt;
-}
-
-Packet* GameServer::MakePacket_Damage(SessionID attackId, SessionID damageId, uint8_t remainHp)
-{
-    Packet* pkt = _packetPool.Alloc();
-    pkt->Clear();
-    pkt->SetType(dfPACKET_SC_DAMAGE);
-    *pkt << static_cast<uint32_t>(attackId)
-         << static_cast<uint32_t>(damageId)
-         << remainHp;
-    return pkt;
-}
-
-void GameServer::BroadcastAll(Packet* packet)
-{
-    for (auto& [id, player] : _players)
-        SendPacket(id, packet);
-}
-
-void GameServer::BroadcastExcept(SessionID except, Packet* packet)
-{
-    for (auto& [id, player] : _players)
-    {
-        if (id != except)
-            SendPacket(id, packet);
-    }
-}
-
-void GameServer::HandleAttack(SessionID sessionID, uint8_t dir, int16_t x, int16_t y,
-    int rangeX, int rangeY, int damage, uint8_t scType)
-{
-    auto it = _players.find(sessionID);
-    if (it == _players.end()) return;
-
-    it->second->dir  = (dir <= 1 || dir == 7) ? LEFT : RIGHT;
-    it->second->posX = x;
-    it->second->posY = y;
-
-    Packet* atkPkt = MakePacket_Attack(scType, sessionID, dir, x, y);
-    BroadcastAll(atkPkt);
-    _packetPool.Free(atkPkt);
-
-    bool attackLeft = (dir <= 1 || dir == 7);
-    int16_t left  = attackLeft ? static_cast<int16_t>(x - rangeX) : x;
-    int16_t right = attackLeft ? x : static_cast<int16_t>(x + rangeX);
-    int16_t top   = static_cast<int16_t>(y - rangeY);
-    int16_t bot   = static_cast<int16_t>(y + rangeY);
-
-    for (auto& [targetID, target] : _players)
-    {
-        if (targetID == sessionID) continue;
-        if (target->posX >= left && target->posX <= right &&
-            target->posY >= top  && target->posY <= bot)
-        {
-            target->hp = (target->hp - damage < 0) ? 0 : target->hp - damage;
-
-            Packet* dmgPkt = MakePacket_Damage(sessionID, targetID, static_cast<uint8_t>(target->hp));
-            BroadcastAll(dmgPkt);
-            _packetPool.Free(dmgPkt);
-        }
-    }
 }
