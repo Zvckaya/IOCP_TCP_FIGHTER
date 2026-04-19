@@ -2,6 +2,13 @@
 
 void GameServer::Dispatch(SessionID sessionID, Packet* packet)
 {
+    {
+        std::shared_lock lock(_playersMutex);
+        auto it = _players.find(sessionID);
+        if (it != _players.end())
+            it->second->lastRecvTime.store(::GetTickCount64(), std::memory_order_relaxed);
+    }
+
     switch (packet->GetType())
     {
     case dfPACKET_CS_ECHO:       OnCS_Echo(sessionID, packet);                                                                        break;

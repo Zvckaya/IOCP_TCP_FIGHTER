@@ -417,6 +417,7 @@ bool IOCPServer::Disconnect(SessionID sessionID)
 		return false;
 	}
 
+	session->AddContentRef();
 	session->Disconnect();
 	return true;
 }

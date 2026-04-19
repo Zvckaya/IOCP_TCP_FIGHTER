@@ -108,9 +108,17 @@ void GameServer::Update(int64_t deltaMs)
 {
     (void)deltaMs;
 
+    uint64_t now = ::GetTickCount64();
+
     for (auto& [id, player] : _players)
     {
         if (player->isDead)
+        {
+            Disconnect(id);
+            continue;
+        }
+
+        if (now - player->lastRecvTime.load(std::memory_order_relaxed) > dfNETWORK_PACKET_RECV_TIMEOUT)
         {
             Disconnect(id);
             continue;
