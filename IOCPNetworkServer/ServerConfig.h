@@ -35,7 +35,7 @@ constexpr int dfSPEED_PLAYER_X = 3;	// 3   50fps
 constexpr int dfSPEED_PLAYER_Y = 2;	// 2   50fps
 constexpr int dfSYNC_RANGE     = 300;
 
-constexpr uint64_t dfNETWORK_PACKET_RECV_TIMEOUT = 10000;
+constexpr uint64_t dfNETWORK_PACKET_RECV_TIMEOUT = 30000;
 
 constexpr int SECTOR_SIZE    = 200;
 constexpr int SECTOR_COUNT_X = dfRANGE_MOVE_RIGHT  / SECTOR_SIZE;

@@ -1,4 +1,4 @@
-﻿#include "IOCPServer.h"
+#include "IOCPServer.h"
 #include <iostream>
 
 IOCPServer::~IOCPServer()
@@ -181,7 +181,7 @@ void IOCPServer::CreateWorkerThread()
 				}
 
 				uint8_t payloadSize = hdr[1];
-				uint8_t packetType  = hdr[2];
+				uint8_t packetType = hdr[2];
 
 				if (recvBuffer.GetUseSize() < PACKET_HEADER_SIZE + payloadSize)
 					break;
@@ -274,14 +274,14 @@ void IOCPServer::CreateAcceptThread(std::stop_token stopToken)
 		session.SetSocket(clientSock);
 		session.SetSessionID(sessionID);
 		session.SetEventHandler({
-			.onReturnIndex     = [this, slotIndex]() {
+			.onReturnIndex = [this, slotIndex]() {
 				std::lock_guard lock(_emptyLock);
 				_emptySlot.push(slotIndex);
 			},
 			.onSessionReleased = [this](SessionID releasedSessionID) {
 				OnClientLeave(releasedSessionID);
 			},
-			.onSessionCleared  = [this]() {
+			.onSessionCleared = [this]() {
 				_drainCv.notify_all();
 			}
 		});
@@ -299,8 +299,6 @@ void IOCPServer::CreateAcceptThread(std::stop_token stopToken)
 
 		setsockopt(clientSock, SOL_SOCKET, SO_LINGER,
 			reinterpret_cast<const char*>(&lingerOpt), sizeof(lingerOpt));
-		//setsockopt(clientSock, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&optOff), sizeof(optOff));
-		//setsockopt(clientSock, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&optOff), sizeof(optOff));
 
 		session.AcquireOwnerRef();
 
@@ -421,4 +419,3 @@ bool IOCPServer::Disconnect(SessionID sessionID)
 	session->Disconnect();
 	return true;
 }
-

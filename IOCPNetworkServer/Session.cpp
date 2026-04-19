@@ -1,4 +1,4 @@
-﻿#include "Session.h"
+#include "Session.h"
 #include <utility>
 
 void Session::RecvPost()
@@ -177,5 +177,3 @@ void Session::Disconnect()
 	}
 	ReleaseRef();
 }
-
-

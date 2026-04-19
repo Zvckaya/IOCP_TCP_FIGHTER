@@ -119,10 +119,15 @@ void GameServer::Update(int64_t deltaMs)
         }
 
         uint16_t slotIndex = static_cast<uint16_t>(id & 0xFFFF);
-        if (now - _lastRecvTimes[slotIndex].load(std::memory_order_relaxed) > dfNETWORK_PACKET_RECV_TIMEOUT)
+        uint64_t lastRecvTick = _lastRecvTimes[slotIndex].load(std::memory_order_relaxed);
+        if (lastRecvTick <= now)
         {
-            Disconnect(id);
-            continue;
+            uint64_t recvDelta = now - lastRecvTick;
+            if (recvDelta > dfNETWORK_PACKET_RECV_TIMEOUT)
+            {
+                Disconnect(id);
+                continue;
+            }
         }
         
         if (!player->isMoving.load(std::memory_order_acquire)) continue;
