@@ -289,8 +289,8 @@ void IOCPServer::CreateAcceptThread(std::stop_token stopToken)
 
 		setsockopt(clientSock, SOL_SOCKET, SO_LINGER,
 			reinterpret_cast<const char*>(&lingerOpt), sizeof(lingerOpt));
-		setsockopt(clientSock, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&optOff), sizeof(optOff));
-		setsockopt(clientSock, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&optOff), sizeof(optOff));
+		//setsockopt(clientSock, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&optOff), sizeof(optOff));
+		//setsockopt(clientSock, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&optOff), sizeof(optOff));
 
 		session.AcquireOwnerRef();
 
