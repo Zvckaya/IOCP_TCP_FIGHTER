@@ -30,9 +30,9 @@ void GameServer::RemoveFromSector(SessionID sessionID, int sx, int sy)
 
 void GameServer::HandleSectorChange(SessionID sessionID, Player& player, int newSX, int newSY)
 {
-    int oldSX = player.sectorX;
+    int oldSX = player.sectorX; 
     int oldSY = player.sectorY;
-    if (oldSX == newSX && oldSY == newSY) return;
+    if (oldSX == newSX && oldSY == newSY) return; //섹터 갱신 없을 시 return 
 
     std::unique_lock gridLock(_gridMutex);
 
@@ -44,13 +44,13 @@ void GameServer::HandleSectorChange(SessionID sessionID, Player& player, int new
             if (sx < 0 || sx >= SECTOR_COUNT_X || sy < 0 || sy >= SECTOR_COUNT_Y) continue;
             if (InNeighborhood(sx, sy, newSX, newSY)) continue;
 
-            for (SessionID other : _grid[sy][sx].players)
+            for (SessionID other : _grid[sy][sx].players) //안보이는 섹터 
             {
-                Packet* del1 = MakePacket_DeleteCharacter(other);
+                Packet* del1 = MakePacket_DeleteCharacter(other); //다른 사람 지우기
                 SendPacket(sessionID, del1);
                 _packetPool.Free(del1);
 
-                Packet* del2 = MakePacket_DeleteCharacter(sessionID);
+                Packet* del2 = MakePacket_DeleteCharacter(sessionID); //다른사람에게 나 지우기 
                 SendPacket(other, del2);
                 _packetPool.Free(del2);
             }
@@ -120,6 +120,7 @@ void GameServer::Update(int64_t deltaMs)
 
         uint16_t slotIndex = static_cast<uint16_t>(id & 0xFFFF);
         uint64_t lastRecvTick = _lastRecvTimes[slotIndex].load(std::memory_order_relaxed);
+        
         if (lastRecvTick <= now)
         {
             uint64_t recvDelta = now - lastRecvTick;
@@ -156,7 +157,9 @@ void GameServer::Update(int64_t deltaMs)
         if (py > dfRANGE_MOVE_BOTTOM) { py = dfRANGE_MOVE_BOTTOM; player->posY.store(py, std::memory_order_relaxed); }
 
         auto [newSX, newSY] = GetSectorCoord(px, py);
-        HandleSectorChange(id, *player, newSX, newSY);
+        HandleSectorChange(id, *player, newSX, newSY);//섹터가 바뀌었을시 
+
+
     }
 }
 
@@ -193,7 +196,7 @@ void GameServer::HandleAttack(SessionID sessionID, uint8_t dir, int16_t x, int16
             target->hp = (target->hp - damage < 0) ? 0 : target->hp - damage;
 
             Packet* dmgPkt = MakePacket_Damage(sessionID, targetID, static_cast<uint8_t>(target->hp));
-            BroadcastAround(sx, sy, dmgPkt);
+            BroadcastAround(target->sectorX, target->sectorY, dmgPkt);
             _packetPool.Free(dmgPkt);
             if (target->hp == 0)
             {

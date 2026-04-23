@@ -77,11 +77,14 @@ private:
     std::vector<std::jthread> _immediateThreads;
     GlobalQueue               _globalQueue;
     mutable std::shared_mutex _playersMutex;
-    mutable std::shared_mutex _gridMutex;
+  
     std::shared_mutex                                          _jobQueuesMutex;
     std::unordered_map<SessionID, std::shared_ptr<JobQueue>>  _sessionJobQueues;
     std::unordered_map<SessionID, std::unique_ptr<Player>> _players;
+
+
     Sector _grid[SECTOR_COUNT_Y][SECTOR_COUNT_X];
+    mutable std::shared_mutex _gridMutex;
 
     std::atomic<bool> _isGameRunning = false;
     std::atomic<uint64_t> _lastRecvTimes[MAXSESSIONSIZE] = {};

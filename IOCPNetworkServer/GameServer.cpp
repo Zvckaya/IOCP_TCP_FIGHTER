@@ -94,7 +94,7 @@ void GameServer::OnClientJoin(SessionID sessionID)
 
         auto player = std::make_unique<Player>(sessionID, spawnX, spawnY);
         uint16_t slotIndex = static_cast<uint16_t>(sessionID & 0xFFFF);
-        _lastRecvTimes[slotIndex].store(::GetTickCount64(), std::memory_order_relaxed);
+        _lastRecvTimes[slotIndex].store(GetTickCount64(), std::memory_order_relaxed);
         auto [sx, sy] = GetSectorCoord(spawnX, spawnY);
         player->sectorX = sx;
         player->sectorY = sy;

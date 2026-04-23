@@ -3,7 +3,7 @@
 void GameServer::Dispatch(SessionID sessionID, Packet* packet)
 {
     uint16_t slotIndex = static_cast<uint16_t>(sessionID & 0xFFFF);
-    _lastRecvTimes[slotIndex].store(::GetTickCount64(), std::memory_order_relaxed);
+    _lastRecvTimes[slotIndex].store(GetTickCount64(), std::memory_order_relaxed);
 
     switch (packet->GetType())
     {
@@ -43,7 +43,7 @@ void GameServer::OnCS_MoveStart(SessionID sessionID, Packet* packet)
         p.posX.store(x, std::memory_order_relaxed);
         p.posY.store(y, std::memory_order_relaxed);
         p.dir      = (dir <= 1 || dir == 7) ? LEFT : RIGHT;
-        p.isMoving.store(true, std::memory_order_release);
+        p.isMoving.store(true, std::memory_order_release); 
         p.moveDir.store(dir, std::memory_order_relaxed);
 
         auto [sx, sy] = GetSectorCoord(x, y);
@@ -53,14 +53,6 @@ void GameServer::OnCS_MoveStart(SessionID sessionID, Packet* packet)
         _packetPool.Free(send);
     }
 
-    EnqueueFrameTask([this, sessionID]()
-    {
-        auto it = _players.find(sessionID);
-        if (it == _players.end()) return;
-        Player& p = *it->second;
-        auto [newSX, newSY] = GetSectorCoord(p.posX.load(), p.posY.load());
-        HandleSectorChange(sessionID, p, newSX, newSY);
-    });
 }
 
 void GameServer::OnCS_MoveStop(SessionID sessionID, Packet* packet)
@@ -76,24 +68,38 @@ void GameServer::OnCS_MoveStop(SessionID sessionID, Packet* packet)
 
         p.isMoving.store(false, std::memory_order_release);
         p.dir = (dir <= 1 || dir == 7) ? LEFT : RIGHT;
-        p.posX.store(x, std::memory_order_relaxed);
-        p.posY.store(y, std::memory_order_relaxed);
 
-        auto [sx, sy] = GetSectorCoord(x, y);
+        int serverX = p.posX.load(std::memory_order_relaxed);
+        int serverY = p.posY.load(std::memory_order_relaxed);
+        int diffX = serverX - x;
+        int diffY = serverY - y;
+        if (diffX < 0) diffX = -diffX;
+        if (diffY < 0) diffY = -diffY;
 
-        Packet* send = MakePacket_MoveStop(sessionID, dir, x, y);
-        BroadcastAround(sx, sy, send);
+        if (diffX <= dfSYNC_RANGE && diffY <= dfSYNC_RANGE)
+        {
+            serverX = x;
+            serverY = y;
+            p.posX.store(serverX, std::memory_order_relaxed);
+            p.posY.store(serverY, std::memory_order_relaxed);
+        } //범위 안이면 서버 좌표 갱신
+        else //차이가 오차범위 밖이면 
+        {
+            Packet* sync = MakePacket_Sync(sessionID,
+                static_cast<int16_t>(serverX),
+                static_cast<int16_t>(serverY));
+            SendPacket(sessionID, sync); //보정 패킷 전송
+            _packetPool.Free(sync);
+        }
+
+        auto [sx, sy] = GetSectorCoord(serverX, serverY);
+
+        Packet* send = MakePacket_MoveStop(sessionID, dir, 
+            static_cast<int16_t>(serverX),
+            static_cast<int16_t>(serverY));
+        BroadcastAround(sx, sy, send); //후 그 좌표 기준으로 브로드 캐스팅
         _packetPool.Free(send);
     }
-
-    EnqueueFrameTask([this, sessionID]()
-    {
-        auto it = _players.find(sessionID);
-        if (it == _players.end()) return;
-        Player& p = *it->second;
-        auto [newSX, newSY] = GetSectorCoord(p.posX.load(), p.posY.load());
-        HandleSectorChange(sessionID, p, newSX, newSY);
-    });
 }
 
 void GameServer::OnCS_Attack(SessionID sessionID, Packet* packet,

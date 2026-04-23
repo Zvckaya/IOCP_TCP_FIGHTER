@@ -37,6 +37,6 @@ constexpr int dfSYNC_RANGE     = 300;
 
 constexpr uint64_t dfNETWORK_PACKET_RECV_TIMEOUT = 30000;
 
-constexpr int SECTOR_SIZE    = 200;
+constexpr int SECTOR_SIZE    = 150;
 constexpr int SECTOR_COUNT_X = dfRANGE_MOVE_RIGHT  / SECTOR_SIZE;
 constexpr int SECTOR_COUNT_Y = dfRANGE_MOVE_BOTTOM / SECTOR_SIZE;
