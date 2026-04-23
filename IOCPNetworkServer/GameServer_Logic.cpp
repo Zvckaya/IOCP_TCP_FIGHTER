@@ -132,30 +132,31 @@ void GameServer::Update(int64_t deltaMs)
         }
         
         if (!player->isMoving.load(std::memory_order_acquire)) continue;
+        int px = player->posX.load(std::memory_order_relaxed);
+        int py = player->posY.load(std::memory_order_relaxed);
+        int nextX = px;
+        int nextY = py;
 
         switch (player->moveDir.load(std::memory_order_relaxed))
         {
-        case 0: player->posX.fetch_sub(dfSPEED_PLAYER_X, std::memory_order_relaxed); break;
-        case 1: player->posX.fetch_sub(dfSPEED_PLAYER_X, std::memory_order_relaxed);
-                player->posY.fetch_sub(dfSPEED_PLAYER_Y, std::memory_order_relaxed); break;
-        case 2: player->posY.fetch_sub(dfSPEED_PLAYER_Y, std::memory_order_relaxed); break;
-        case 3: player->posX.fetch_add(dfSPEED_PLAYER_X, std::memory_order_relaxed);
-                player->posY.fetch_sub(dfSPEED_PLAYER_Y, std::memory_order_relaxed); break;
-        case 4: player->posX.fetch_add(dfSPEED_PLAYER_X, std::memory_order_relaxed); break;
-        case 5: player->posX.fetch_add(dfSPEED_PLAYER_X, std::memory_order_relaxed);
-                player->posY.fetch_add(dfSPEED_PLAYER_Y, std::memory_order_relaxed); break;
-        case 6: player->posY.fetch_add(dfSPEED_PLAYER_Y, std::memory_order_relaxed); break;
-        case 7: player->posX.fetch_sub(dfSPEED_PLAYER_X, std::memory_order_relaxed);
-                player->posY.fetch_add(dfSPEED_PLAYER_Y, std::memory_order_relaxed); break;
+        case 0: nextX -= dfSPEED_PLAYER_X; break;
+        case 1: nextX -= dfSPEED_PLAYER_X; nextY -= dfSPEED_PLAYER_Y; break;
+        case 2: nextY -= dfSPEED_PLAYER_Y; break;
+        case 3: nextX += dfSPEED_PLAYER_X; nextY -= dfSPEED_PLAYER_Y; break;
+        case 4: nextX += dfSPEED_PLAYER_X; break;
+        case 5: nextX += dfSPEED_PLAYER_X; nextY += dfSPEED_PLAYER_Y; break;
+        case 6: nextY += dfSPEED_PLAYER_Y; break;
+        case 7: nextX -= dfSPEED_PLAYER_X; nextY += dfSPEED_PLAYER_Y; break;
         }
 
-        int px = player->posX.load(std::memory_order_relaxed);
-        int py = player->posY.load(std::memory_order_relaxed);
-        if (px < dfRANGE_MOVE_LEFT)   { px = dfRANGE_MOVE_LEFT;   player->posX.store(px, std::memory_order_relaxed); }
-        if (px > dfRANGE_MOVE_RIGHT)  { px = dfRANGE_MOVE_RIGHT;  player->posX.store(px, std::memory_order_relaxed); }
-        if (py < dfRANGE_MOVE_TOP)    { py = dfRANGE_MOVE_TOP;    player->posY.store(py, std::memory_order_relaxed); }
-        if (py > dfRANGE_MOVE_BOTTOM) { py = dfRANGE_MOVE_BOTTOM; player->posY.store(py, std::memory_order_relaxed); }
-
+        if (nextX >= dfRANGE_MOVE_LEFT && nextX <= dfRANGE_MOVE_RIGHT &&
+            nextY >= dfRANGE_MOVE_TOP && nextY <= dfRANGE_MOVE_BOTTOM)
+        {
+            px = nextX;
+            py = nextY;
+            player->posX.store(px, std::memory_order_relaxed);
+            player->posY.store(py, std::memory_order_relaxed);
+        }
         auto [newSX, newSY] = GetSectorCoord(px, py);
         HandleSectorChange(id, *player, newSX, newSY);//섹터가 바뀌었을시 
 

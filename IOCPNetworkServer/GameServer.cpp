@@ -256,7 +256,6 @@ void GameServer::CreateFrameThread(std::stop_token stopToken)
             break;
     }
 }
-
 void GameServer::EnqueueFrameTask(std::function<void()> task)
 {
     if (!_isGameRunning.load())
