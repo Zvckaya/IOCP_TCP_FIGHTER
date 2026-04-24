@@ -50,17 +50,7 @@ void GameServer::OnCS_MoveStart(SessionID sessionID, Packet* packet)
 
         if (diffX > dfSYNC_RANGE || diffY > dfSYNC_RANGE)
         {
-            bool nearWall = x <= dfRANGE_MOVE_LEFT || x >= dfRANGE_MOVE_RIGHT ||
-                y <= dfRANGE_MOVE_TOP || y >= dfRANGE_MOVE_BOTTOM ||
-                serverX <= dfRANGE_MOVE_LEFT || serverX >= dfRANGE_MOVE_RIGHT ||
-                serverY <= dfRANGE_MOVE_TOP || serverY >= dfRANGE_MOVE_BOTTOM;
-            std::cout << "[MOVE_START_SYNC] sessionID=" << sessionID
-                << " client=(" << x << "," << y << ")"
-                << " server=(" << serverX << "," << serverY << ")"
-                << " diff=(" << diffX << "," << diffY << ")"
-                << " dir=" << static_cast<int>(dir)
-                << " nearWall=" << nearWall
-                << "\n";
+          
             Packet* sync = MakePacket_Sync(sessionID,
                 static_cast<int16_t>(serverX),
                 static_cast<int16_t>(serverY));
@@ -72,6 +62,8 @@ void GameServer::OnCS_MoveStart(SessionID sessionID, Packet* packet)
 
         bool dirChanged = !p.isMoving.load(std::memory_order_acquire) ||
             p.moveDir.load(std::memory_order_relaxed) != dir;
+
+        //방향이 바꼈거나 움직이면 
 
         p.dir = (dir <= 1 || dir == 7) ? LEFT : RIGHT;
         p.moveDir.store(dir, std::memory_order_relaxed);
